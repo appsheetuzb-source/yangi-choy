@@ -75,8 +75,9 @@ export default function FoydalanuvchiPage() {
   const [deleteTarget, setDeleteTarget] = useState<Foydalanuvchi | null>(null);
   const [detailTarget, setDetailTarget] = useState<Foydalanuvchi | null>(null);
   const [isMobile, setIsMobile]         = useState(false);
+  const [jurnalOchiq, setJurnalOchiq]   = useState(false);
   useEffect(() => { const c = () => setIsMobile(window.innerWidth < 768); c(); window.addEventListener("resize", c); return () => window.removeEventListener("resize", c); }, []);
-  useScrollLock(drawerOpen || !!deleteTarget || !!detailTarget);
+  useScrollLock(drawerOpen || !!deleteTarget || !!detailTarget || jurnalOchiq);
   const [deleting, setDeleting]         = useState(false);
   // Kimda shaxsiy bot token saqlangan (tokenning o'zi kelmaydi) — /api/telegram/sozlama
   const [tg, setTg]                     = useState<TgHolat>({ holat: {}, asosiyBot: false });
@@ -229,6 +230,12 @@ export default function FoydalanuvchiPage() {
             )}
           </div>
           <div className="header__spacer" />
+          <button className="btn btn--outline" onClick={() => setJurnalOchiq(true)} title="Telegram jurnali">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/>
+            </svg>
+            {!isMobile && "Telegram jurnali"}
+          </button>
           {!isMobile && (
             <button className="btn btn--primary" onClick={openAdd}>
               <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -575,6 +582,119 @@ export default function FoydalanuvchiPage() {
           </div>
         </div>
       )}
+
+      {jurnalOchiq && <TelegramJurnali onClose={() => setJurnalOchiq(false)} />}
+    </>
+  );
+}
+
+/* ── Telegram jurnali (faqat Admin) ──────────────────────── */
+// Server xotirasidagi oxirgi yuborish urinishlari: /api/telegram/jurnal (lib/telegram-server.ts)
+type JurnalYozuv = {
+  vaqt: string; agent: string; agentNomi: string; kimga: string; chat: string;
+  bot: "shaxsiy" | "asosiy"; ok: boolean; xato?: string; sarlavha: string; qismlar: string; zaxira?: boolean;
+};
+
+function TelegramJurnali({ onClose }: { onClose: () => void }) {
+  const [yozuvlar, setYozuvlar] = useState<JurnalYozuv[] | null>(null);
+  const [xato, setXato] = useState("");
+  const [yuklanmoqda, setYuklanmoqda] = useState(true);
+  const [faqatXato, setFaqatXato] = useState(false);
+
+  // Effekt ichida sinxron setState yo'q — "yuklanmoqda" boshlang'ich qiymati true; tugma o'zi yoqadi
+  const yukla = useCallback(() => {
+    fetch("/api/telegram/jurnal", { cache: "no-store" })
+      .then(async r => {
+        const j = await r.json().catch(() => null);
+        if (!r.ok) throw new Error(j?.error || "Jurnalni olib bo'lmadi");
+        setYozuvlar(Array.isArray(j?.jurnal) ? j.jurnal : []);
+        setXato("");
+      })
+      .catch(e => setXato(e instanceof Error ? e.message : "Tarmoq xatosi"))
+      .finally(() => setYuklanmoqda(false));
+  }, []);
+  useEffect(() => { yukla(); }, [yukla]);
+
+  const royxat = (yozuvlar || []).filter(y => !faqatXato || !y.ok || y.zaxira);
+  const xatolar = (yozuvlar || []).filter(y => !y.ok).length;
+
+  return (
+    <>
+      <div className="drawer-overlay" onClick={onClose} />
+      <div className="drawer">
+        <div className="drawer__head">
+          <button className="drawer__back" onClick={onClose}>
+            <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+          <span className="drawer__title">Telegram jurnali</span>
+        </div>
+
+        <div className="drawer__body">
+          <p style={{ fontSize: 12, color: "var(--text-3)", marginBottom: 12, lineHeight: 1.5 }}>
+            Har bir xabar: qachon, qaysi guruhga ketgani va yetib borgani yoki xatosi. Oxirgi 500 ta;
+            server qayta ishga tushganda (yangilanishdan keyin) tozalanadi.
+          </p>
+
+          <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+            <button className={`btn ${faqatXato ? "btn--outline" : "btn--primary"}`} onClick={() => setFaqatXato(false)}>
+              Hammasi{yozuvlar ? ` (${yozuvlar.length})` : ""}
+            </button>
+            <button className={`btn ${faqatXato ? "btn--primary" : "btn--outline"}`} onClick={() => setFaqatXato(true)}>
+              Muammolar{yozuvlar ? ` (${xatolar})` : ""}
+            </button>
+            <div style={{ flex: 1 }} />
+            <button className="btn btn--outline" onClick={() => { setYuklanmoqda(true); yukla(); }} disabled={yuklanmoqda}>
+              {yuklanmoqda && <span className="spinner" />}
+              Yangilash
+            </button>
+          </div>
+
+          {xato && <div className="error-box"><p>{xato}</p></div>}
+
+          {!xato && yozuvlar && royxat.length === 0 && (
+            <div className="empty">
+              <div className="empty__icon">📭</div>
+              <p className="empty__title">{faqatXato ? "Muammo yo'q" : "Hali xabar yuborilmagan"}</p>
+            </div>
+          )}
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {royxat.map((y, i) => {
+              const holat = !y.ok
+                ? { matn: "Yetmadi", bg: "#fef2f2", rang: "#dc2626" }
+                : y.zaxira
+                  ? { matn: "Asosiy guruhga (zaxira)", bg: "#fffbeb", rang: "#b45309" }
+                  : { matn: "Yetdi", bg: "#f0fdf4", rang: "#16a34a" };
+              return (
+                <div key={i} style={{ border: "1px solid var(--border)", borderRadius: 12, padding: "10px 12px", background: "var(--white)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 12, color: "var(--text-3)", fontWeight: 600 }}>{y.vaqt}</span>
+                    <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 10px", borderRadius: 20, background: holat.bg, color: holat.rang }}>
+                      {holat.matn}
+                    </span>
+                  </div>
+                  <p style={{ fontSize: 14, fontWeight: 700, marginTop: 4, wordBreak: "break-word" }}>
+                    {y.kimga || y.chat || "—"}
+                  </p>
+                  <p style={{ fontSize: 12, color: "var(--text-2)", marginTop: 2 }}>
+                    {y.agentNomi ? `${y.agentNomi} · ` : y.agent ? `${y.agent} · ` : "Asosiy · "}
+                    {y.bot === "shaxsiy" ? "shaxsiy bot" : "asosiy bot"}
+                    {y.qismlar !== "1/1" ? ` · qism ${y.qismlar}` : ""}
+                  </p>
+                  {y.sarlavha && (
+                    <p style={{ fontSize: 12, color: "var(--text-2)", marginTop: 4, wordBreak: "break-word" }}>{y.sarlavha}</p>
+                  )}
+                  {y.xato && (
+                    <p style={{ fontSize: 12, color: "#dc2626", marginTop: 4, fontWeight: 600, wordBreak: "break-word" }}>{y.xato}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
     </>
   );
 }

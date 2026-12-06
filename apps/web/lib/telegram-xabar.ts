@@ -24,9 +24,12 @@ function sanaQatori(sana: string, vaqt: string | undefined): string {
 }
 
 export function telegramYubor(text: string, agent?: string): void {
+  const body = JSON.stringify({ text, agent: agent || "" });
   fetch("/api/telegram", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, agent: agent || "" }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body,
+    // keepalive: amaldan keyin sahifa/ilova darhol yopilsa ham so'rov oxirigacha yetib boradi
+    // (brauzer cheklovi — tanasi 64 KB gacha; undan uzunida oddiy so'rov)
+    keepalive: body.length < 60_000,
   }).catch(() => {});
 }
 
