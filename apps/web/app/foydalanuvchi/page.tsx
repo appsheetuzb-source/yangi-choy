@@ -593,6 +593,7 @@ export default function FoydalanuvchiPage() {
 type JurnalYozuv = {
   vaqt: string; agent: string; agentNomi: string; kimga: string; chat: string;
   bot: "shaxsiy" | "asosiy"; ok: boolean; xato?: string; sarlavha: string; qismlar: string; zaxira?: boolean;
+  izoh?: string;
 };
 
 function TelegramJurnali({ onClose }: { onClose: () => void }) {
@@ -615,8 +616,9 @@ function TelegramJurnali({ onClose }: { onClose: () => void }) {
   }, []);
   useEffect(() => { yukla(); }, [yukla]);
 
-  const royxat = (yozuvlar || []).filter(y => !faqatXato || !y.ok || y.zaxira);
-  const xatolar = (yozuvlar || []).filter(y => !y.ok).length;
+  // "Muammolar": yetmagan, zaxiraga ketgan yoki qayta urinish bilan yetgan xabarlar
+  const royxat = (yozuvlar || []).filter(y => !faqatXato || !y.ok || y.zaxira || !!y.izoh);
+  const xatolar = (yozuvlar || []).filter(y => !y.ok || y.zaxira || !!y.izoh).length;
 
   return (
     <>
@@ -688,6 +690,11 @@ function TelegramJurnali({ onClose }: { onClose: () => void }) {
                   )}
                   {y.xato && (
                     <p style={{ fontSize: 12, color: "#dc2626", marginTop: 4, fontWeight: 600, wordBreak: "break-word" }}>{y.xato}</p>
+                  )}
+                  {y.izoh && (
+                    <p style={{ fontSize: 12, color: "#b45309", marginTop: 4, fontWeight: 600, wordBreak: "break-word" }}>
+                      ↻ {y.izoh}
+                    </p>
                   )}
                 </div>
               );
