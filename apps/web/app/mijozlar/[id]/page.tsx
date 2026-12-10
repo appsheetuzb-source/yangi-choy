@@ -261,6 +261,10 @@ export default function MijozDetailPage() {
           fetchSheetWhere("Sotuv_savat_dollar", "Sotuv_ID", sotuvIds).catch(() => ({ headers: [], data: [] })),
         ])
         : [{ data: [] }, { data: [] }];
+      // Sotuv summalari kelmagan bo'lsa (tarmoq/server xatosi — headers bo'sh) NOTO'G'RI qarz ko'rsatilmaydi:
+      // avval jimgina 0 deb olinib, 746 ta sotuvli mijozda "Jami sotuv 0" va katta manfiy qarz chiqqan edi
+      if (sotuvIds.length && [svR, sdR].some(r => !(r as { headers?: unknown[] }).headers?.length))
+        throw new Error("Sotuv summalari yuklanmadi — sahifani qayta yangilang");
 
       // Sotuv_Savat map by Sotuv_ID
       const sm: Record<string, SotuvSavatRow[]> = {};
@@ -366,8 +370,10 @@ export default function MijozDetailPage() {
 
   const boshlangichSom    = num(mijoz?.Boshlangich_Balans_som);
   const boshlangichDollar = num(mijoz?.Boshlangich_Balans_dollar);
-  const qarzSom    = boshlangichSom    + jamiSotuvSom    - tolovSom    - abSom;
-  const qarzDollar = boshlangichDollar + jamiSotuvDollar - tolovDollar - abDollar;
+  // Ko'rsatish aniqligida (so'm — butun, $ — sent): suzuvchi nuqta qoldig'i "$-0,00" yoki "Qarzdorlik yo'q" o'rniga
+  // "0 so'm" bo'lib chiqmasin
+  const qarzSom    = Math.round(boshlangichSom    + jamiSotuvSom    - tolovSom    - abSom) || 0;
+  const qarzDollar = Math.round((boshlangichDollar + jamiSotuvDollar - tolovDollar - abDollar) * 100) / 100 || 0;
 
   // ── Akt-sverka (so'm va $ alohida) ──────────────────────
   function aktSection(cur: "som" | "dollar", fromISO: string, toISO: string): ExportSection | null {

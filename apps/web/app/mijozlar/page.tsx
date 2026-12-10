@@ -51,6 +51,10 @@ function uid() { return Math.random().toString(36).slice(2, 10); }
 function num(v: string | number | undefined) {
   return parseFloat(String(v || "0").replace(/\s/g, "").replace(",", ".")) || 0;
 }
+// Qarz/balans ko'rsatish aniqligiga keltiriladi: 198 355,54 − 198 355,54 suzuvchi nuqtada −1e-10 bo'lib,
+// "$-0,00" (qizil/yashil "0") chiqardi. so'm — butun, $ — sent; −0 → 0
+const somQ = (x: number) => Math.round(x) || 0;
+const usdQ = (x: number) => Math.round(x * 100) / 100 || 0;
 function fmtSom(v: number) { return v.toLocaleString("ru-RU") + " so'm"; }
 function fmtUsd(v: number) {
   return "$" + v.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -373,8 +377,8 @@ export default function MijozlarPage() {
           const totTolovUsd = sumBy(tolovUsdMap);
           const totBoshSom  = allMijozlar.reduce((s, m) => s + num(m.Boshlangich_Balans_som), 0);
           const totBoshUsd  = allMijozlar.reduce((s, m) => s + num(m.Boshlangich_Balans_dollar), 0);
-          const totQarzSom  = totBoshSom + totSotuvSom - totTolovSom - sumBy(abSomMap);
-          const totQarzUsd  = totBoshUsd + totSotuvUsd - totTolovUsd - sumBy(abUsdMap);
+          const totQarzSom  = somQ(totBoshSom + totSotuvSom - totTolovSom - sumBy(abSomMap));
+          const totQarzUsd  = usdQ(totBoshUsd + totSotuvUsd - totTolovUsd - sumBy(abUsdMap));
 
           const sc: React.CSSProperties = {
             background: "var(--white)", borderRadius: "var(--radius-xl)",
@@ -539,8 +543,8 @@ export default function MijozlarPage() {
                         const stUsd  = sotuvUsdMap[m.Mijoz_ID] || 0;
                         const tlSom  = tolovSomMap[m.Mijoz_ID] || 0;
                         const tlUsd  = tolovUsdMap[m.Mijoz_ID] || 0;
-                        const qSom   = num(m.Boshlangich_Balans_som)    + stSom - tlSom - (abSomMap[m.Mijoz_ID] || 0);
-                        const qUsd   = num(m.Boshlangich_Balans_dollar) + stUsd - tlUsd - (abUsdMap[m.Mijoz_ID] || 0);
+                        const qSom   = somQ(num(m.Boshlangich_Balans_som)    + stSom - tlSom - (abSomMap[m.Mijoz_ID] || 0));
+                        const qUsd   = usdQ(num(m.Boshlangich_Balans_dollar) + stUsd - tlUsd - (abUsdMap[m.Mijoz_ID] || 0));
                         return (
                           <div key={m.Mijoz_ID}
                             onClick={() => router.push(`/mijozlar/${m.Mijoz_ID}`)}
@@ -616,8 +620,8 @@ export default function MijozlarPage() {
                         const sotuvUsd = sotuvUsdMap[m.Mijoz_ID] || 0;
                         const tolovSom = tolovSomMap[m.Mijoz_ID] || 0;
                         const tolovUsd = tolovUsdMap[m.Mijoz_ID] || 0;
-                        const qSom     = num(m.Boshlangich_Balans_som)    + sotuvSom - tolovSom - (abSomMap[m.Mijoz_ID] || 0);
-                        const qUsd     = num(m.Boshlangich_Balans_dollar) + sotuvUsd - tolovUsd - (abUsdMap[m.Mijoz_ID] || 0);
+                        const qSom     = somQ(num(m.Boshlangich_Balans_som)    + sotuvSom - tolovSom - (abSomMap[m.Mijoz_ID] || 0));
+                        const qUsd     = usdQ(num(m.Boshlangich_Balans_dollar) + sotuvUsd - tolovUsd - (abUsdMap[m.Mijoz_ID] || 0));
                         return (
                           <div key={m.Mijoz_ID || idx}
                             onClick={() => router.push(`/mijozlar/${m.Mijoz_ID}`)}

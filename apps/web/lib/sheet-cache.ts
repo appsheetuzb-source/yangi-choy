@@ -123,9 +123,34 @@ export async function fetchSheet(range: string): Promise<SheetData> {
   return ps[range];                                         // umuman yo'q / juda eski — kutamiz
 }
 
+// So'rov manzili uzunligi chegarasi: sayt serveri (nginx) ~8 KB dan uzun URL'ni 414 bilan rad etadi.
+// Masalan "41 DOKON" mijozining 746 ta sotuv ID'si bitta so'rovga sig'masdi — so'rov rad etilib, mijoz
+// sahifasida barcha sotuv summalari 0 va qarz katta manfiy chiqardi. Shuning uchun ko'p qiymat BO'LAKLARGA
+// bo'linib so'raladi va natijalar birlashtiriladi (har bo'lak o'z kesh kaliti bilan saqlanadi).
+const WHERE_MAX_BELGI = 1800;   // bir so'rovdagi filterValues uzunligi (kodlangan) — har qanday proksi uchun xavfsiz
+function whereBolaklari(values: string[]): string[][] {
+  const bolaklar: string[][] = [];
+  let joriy: string[] = [], uz = 0;
+  for (const v of values) {
+    const l = encodeURIComponent(v).length + 3;   // + vergul (%2C)
+    if (joriy.length && uz + l > WHERE_MAX_BELGI) { bolaklar.push(joriy); joriy = []; uz = 0; }
+    joriy.push(v); uz += l;
+  }
+  if (joriy.length) bolaklar.push(joriy);
+  return bolaklar;
+}
+
 export async function fetchSheetWhere(range: string, column: string, value: string | string[]): Promise<SheetData> {
   const values = (Array.isArray(value) ? value : [value]).map((v) => String(v || "").trim()).filter(Boolean);
   if (values.length === 0) return { headers: [], data: [] };
+  const bolaklar = whereBolaklari(values);
+  if (bolaklar.length > 1) {
+    const qismlar = await Promise.all(bolaklar.map((b) => fetchSheetWhere(range, column, b)));
+    // Birorta bo'lak xato bersa — QISMAN natija qaytarilmaydi (summalar noto'g'ri chiqardi), xato qaytadi
+    const xato = qismlar.find((q) => q.error || !q.headers?.length);
+    if (xato) return { headers: [], data: [], error: xato.error || "Ma'lumot to'liq yuklanmadi" };
+    return { headers: qismlar[0].headers, data: qismlar.flatMap((q) => q.data || []) };
+  }
   const key = filterKey(range, column, values);
   const a = ageOfKey(key);
   if (a < FRESH) return cachedDataByKey(key)!;
