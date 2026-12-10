@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSheetData } from "./sheets";
 import { parseGaznaIds } from "./auth";
 import { parseOmborIds } from "./ombor-transfer";
+import { parseOynalar } from "./oynalar";
 import { SESSIYA_COOKIE, sessiyaOqi, parolIzi } from "./sessiya";
 
 type Qator = Record<string, string>;
@@ -37,6 +38,7 @@ export function foydalanuvchiJadvalimi(sheet: unknown): boolean {
 /** Brauzerga beriladigan foydalanuvchi ko'rinishi (parolsiz) — lib/auth.ts AuthUser bilan bir xil */
 export interface OchiqFoydalanuvchi {
   id: string; nomi: string; lavozim: string; pochta: string; omborId: string; omborIds: string[]; gaznaIds: string[];
+  oynalar: string[] | null;   // Admin belgilagan oynalar (lib/oynalar.ts); null — lavozim bo'yicha standart
 }
 export function ochiqKorinish(u: Qator, kiritilganLogin = ""): OchiqFoydalanuvchi {
   // Ombor_ID — vergul bilan ajratilgan ro'yxat (bir nechta ombor); omborId — asosiy (birinchi) ombor
@@ -49,6 +51,7 @@ export function ochiqKorinish(u: Qator, kiritilganLogin = ""): OchiqFoydalanuvch
     omborId: omborIds[0] || "",
     omborIds,
     gaznaIds: parseGaznaIds(u.Gazna_ID),
+    oynalar: parseOynalar(u.Oynalar),
   };
 }
 

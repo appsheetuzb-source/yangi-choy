@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth, CHIQISH_SABABI_KEY } from "@/lib/AuthContext";
+import { birinchiOyna } from "@/lib/auth";
 
 const SABAB_MATNI: Record<string, string> = {
   parol: "Parolingiz o'zgartirildi — barcha qurilmalardan chiqarildingiz. Yangi parol bilan qaytadan kiring.",
@@ -28,8 +29,10 @@ export default function LoginPage() {
   const [error, setError]   = useState("");
   const [busy, setBusy]     = useState(false);
 
+  // Kirgan foydalanuvchi — o'ziga ochiq birinchi oynaga (Bosh sahifa yopiq bo'lishi mumkin — lib/oynalar.ts).
+  // Muvaffaqiyatli kirishda ham shu ishlaydi (login() user'ni o'rnatadi).
   useEffect(() => {
-    if (!loading && user) router.replace("/");
+    if (!loading && user) router.replace(birinchiOyna(user) ?? "/");
   }, [user, loading, router]);
 
   // Xabar bir marta ko'rsatiladi — sahifa yangilansa qayta chiqmaydi
@@ -41,7 +44,7 @@ export default function LoginPage() {
     setBusy(true); setError("");
     const err = await login(pochta, parol);
     if (err) { setError(err); setBusy(false); }
-    else { router.replace("/"); }
+    // Muvaffaqiyatli — yo'naltirishni yuqoridagi effekt qiladi (yangi user bilan, o'ziga ochiq oynaga)
   }
 
   if (loading) return null;

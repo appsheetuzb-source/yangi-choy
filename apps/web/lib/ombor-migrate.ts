@@ -33,6 +33,8 @@ const REQUIRED: { table: string; column: string }[] = [
   { table: "sotuv_savat_dollar", column: "Blok" },
   // Prixod (xarid) ham blok bilan kiritiladi — qanday kiritilganini ko'rsatish uchun
   { table: "xarid_savat", column: "Blok" },
+  // Admin belgilagan ko'rinadigan oynalar (lib/oynalar.ts). Bo'sh — lavozim bo'yicha standart (avvalgi holat).
+  { table: "foydalanuvchi", column: "Oynalar" },
 ];
 
 function q(name: string) { return '"' + String(name).replace(/"/g, '""') + '"'; }

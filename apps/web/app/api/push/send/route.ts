@@ -3,7 +3,8 @@ import { getMultipleSheets, getSheetData, deleteRow } from "@/lib/sheets";
 import webpush from "web-push";
 import { muhlatCron } from "@/lib/muhlat-eslatma";
 import { tengmi } from "@/lib/sessiya";
-import { foydalanuvchilar } from "@/lib/sessiya-server";
+import { foydalanuvchilar, ochiqKorinish } from "@/lib/sessiya-server";
+import { canAccess } from "@/lib/auth";
 
 // Push_Subscriptions.User: yangi yozuvlarda {"id":...} JSON, eskilarida localStorage'dagi yc_user JSON yoki bo'sh
 function obunaEgasi(v: unknown): string {
@@ -117,8 +118,12 @@ async function pushYubor(hour: number) {
   const barchaObuna = (await getSheetData("Push_Subscriptions")).data || [];
   // Qarzdorlar ro'yxati faqat FAOL foydalanuvchilarning qurilmalariga: nofaol qilingan / o'chirilgan xodim
   // yoki egasiz (login'siz yozilgan) obuna olmaydi. Foydalanuvchilarni o'qib bo'lmasa — hech kimga (yopiq).
+  // Ogohlantirish oynasi yopiq xodimga ham yuborilmaydi (Admin belgilagan oynalar — lib/oynalar.ts):
+  // xabar shu oynaning ma'lumoti va bosilganda shu oynani ochadi.
   const fRows = await foydalanuvchilar();
-  const faol = new Set((fRows || []).filter(u => String(u.Status || "").trim() !== "Nofaol").map(u => String(u.Foydalanuvchi_ID || "").trim()));
+  const faol = new Set((fRows || [])
+    .filter(u => String(u.Status || "").trim() !== "Nofaol" && canAccess(ochiqKorinish(u), "/ogohlantirish"))
+    .map(u => String(u.Foydalanuvchi_ID || "").trim()));
   const subs = barchaObuna.filter(s => faol.has(obunaEgasi(s.User)));
   const otkazildi = barchaObuna.length - subs.length;
   let sent = 0, removed = 0, failed = 0;

@@ -2,6 +2,7 @@
 
 import { fetchSheets } from "@/lib/sheet-cache";
 import { useAuth } from "@/lib/AuthContext";
+import { canAccess } from "@/lib/auth";
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ayirboshlashmi } from "@/lib/mijoz-ledger";
@@ -68,6 +69,8 @@ export default function Home() {
   const router = useRouter();
   const { user } = useAuth();
   const isSotuvchi = user?.lavozim === "Sotuvchi";
+  // Havola faqat foydalanuvchiga ochiq oynaga (Admin belgilagan oynalar — lib/oynalar.ts)
+  const ochiq = (yol: string) => canAccess(user, yol);
 
   const [loading, setLoading] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
@@ -377,8 +380,8 @@ export default function Home() {
             <div style={{ padding:"6px 0" }}>
               {topMahsulot.length===0 ? <p style={{ padding:"20px", textAlign:"center", color:"var(--text-3)", fontSize:13 }}>Ma&apos;lumot yo&apos;q</p> :
                 topMahsulot.map((m,i)=>(
-                  <div key={m.id||i} onClick={()=>router.push(`/mahsulot/${m.id}`)}
-                    style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 18px", cursor:"pointer" }}
+                  <div key={m.id||i} onClick={ochiq("/mahsulot") ? ()=>router.push(`/mahsulot/${m.id}`) : undefined}
+                    style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 18px", cursor:ochiq("/mahsulot")?"pointer":"default" }}
                     onMouseEnter={e=>e.currentTarget.style.background="var(--bg-2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                     <span style={{ width:22, height:22, borderRadius:"50%", background: i===0?"#3fb950":"var(--bg-2)", color: i===0?"#fff":"var(--text-2)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:11, fontWeight:800, flexShrink:0 }}>{i+1}</span>
                     <span style={{ flex:1, fontSize:13, fontWeight:600, color:"var(--text)", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{m.nomi}</span>
@@ -395,15 +398,15 @@ export default function Home() {
           <div style={{ background:"var(--white)", border:"1px solid var(--border)", borderRadius:"var(--radius-xl)", boxShadow:"var(--shadow-sm)", overflow:"hidden" }}>
             <div style={{ padding:"14px 18px", borderBottom:"1px solid var(--border)", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
               <p style={{ fontSize:14, fontWeight:700 }}>Oxirgi sotuvlar</p>
-              <button onClick={()=>router.push("/sotuv")} style={{ fontSize:12, fontWeight:600, color:"var(--primary)", cursor:"pointer", background:"none" }}>Barchasi →</button>
+              {ochiq("/sotuv") && <button onClick={()=>router.push("/sotuv")} style={{ fontSize:12, fontWeight:600, color:"var(--primary)", cursor:"pointer", background:"none" }}>Barchasi →</button>}
             </div>
             <div>
               {recentSotuv.length===0 ? <p style={{ padding:"24px", textAlign:"center", color:"var(--text-3)", fontSize:13 }}>Sotuv yo&apos;q</p> :
                 recentSotuv.map((s,i)=>{
                   const som=sotuvSumma(s.Sotuv_ID), dol=sotuvSummaD(s.Sotuv_ID);
                   return (
-                    <div key={s.Sotuv_ID||i} onClick={()=>router.push(`/sotuv/${s.Sotuv_ID}`)}
-                      style={{ display:"flex", alignItems:"center", gap:12, padding:"11px 18px", borderBottom:i<recentSotuv.length-1?"1px solid var(--border)":"none", cursor:"pointer" }}
+                    <div key={s.Sotuv_ID||i} onClick={ochiq("/sotuv") ? ()=>router.push(`/sotuv/${s.Sotuv_ID}`) : undefined}
+                      style={{ display:"flex", alignItems:"center", gap:12, padding:"11px 18px", borderBottom:i<recentSotuv.length-1?"1px solid var(--border)":"none", cursor:ochiq("/sotuv")?"pointer":"default" }}
                       onMouseEnter={e=>e.currentTarget.style.background="var(--bg-2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                       <div style={{ width:32, height:32, borderRadius:9, background:"var(--green-bg)", color:"#3fb950", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, fontSize:13, fontWeight:800 }}>#{s.Sotuv_Raqami||"—"}</div>
                       <div style={{ flex:1, minWidth:0 }}>
@@ -424,7 +427,7 @@ export default function Home() {
           <div style={{ background:"var(--white)", border:"1px solid var(--border)", borderRadius:"var(--radius-xl)", boxShadow:"var(--shadow-sm)", overflow:"hidden" }}>
             <div style={{ padding:"14px 18px", borderBottom:"1px solid var(--border)", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
               <p style={{ fontSize:14, fontWeight:700 }}>Oxirgi to&apos;lovlar</p>
-              <button onClick={()=>router.push("/sotuv/tolov")} style={{ fontSize:12, fontWeight:600, color:"var(--primary)", cursor:"pointer", background:"none" }}>Barchasi →</button>
+              {ochiq("/sotuv/tolov") && <button onClick={()=>router.push("/sotuv/tolov")} style={{ fontSize:12, fontWeight:600, color:"var(--primary)", cursor:"pointer", background:"none" }}>Barchasi →</button>}
             </div>
             <div>
               {recentTolov.length===0 ? <p style={{ padding:"24px", textAlign:"center", color:"var(--text-3)", fontSize:13 }}>To&apos;lov yo&apos;q</p> :
@@ -432,8 +435,8 @@ export default function Home() {
                   const som=num(x.Summa), dol=num(x.Summa_dollar);
                   const raw=x.Mijoz_ID||""; const mid=raw.includes(".")?raw.split(".")[1]:raw;
                   return (
-                    <div key={x.Tolov_ID||i} onClick={()=>router.push(`/sotuv/tolov/${x.Tolov_ID}`)}
-                      style={{ display:"flex", alignItems:"center", gap:12, padding:"11px 18px", borderBottom:i<recentTolov.length-1?"1px solid var(--border)":"none", cursor:"pointer" }}
+                    <div key={x.Tolov_ID||i} onClick={ochiq("/sotuv/tolov") ? ()=>router.push(`/sotuv/tolov/${x.Tolov_ID}`) : undefined}
+                      style={{ display:"flex", alignItems:"center", gap:12, padding:"11px 18px", borderBottom:i<recentTolov.length-1?"1px solid var(--border)":"none", cursor:ochiq("/sotuv/tolov")?"pointer":"default" }}
                       onMouseEnter={e=>e.currentTarget.style.background="var(--bg-2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                       <div style={{ width:32, height:32, borderRadius:9, background:"var(--orange-bg)", color:"#d97706", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
                         <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2z"/></svg>
@@ -455,7 +458,7 @@ export default function Home() {
 
         {/* Quick nav */}
         <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(160px, 1fr))", gap:14 }}>
-          {navCards.map(c=>(
+          {navCards.filter(c=>ochiq(c.href)).map(c=>(
             <button key={c.href} onClick={()=>router.push(c.href)} style={{
               background:"var(--white)", border:"1px solid var(--border)", borderRadius:"var(--radius-xl)",
               padding:"20px", cursor:"pointer", display:"flex", flexDirection:"column", gap:10, alignItems:"flex-start",

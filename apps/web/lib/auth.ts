@@ -1,3 +1,5 @@
+import { OYNALAR, STANDART_OYNALAR, oynaKaliti, oynaBeriladimi } from "./oynalar";
+
 export interface AuthUser {
   id: string;
   nomi: string;
@@ -6,6 +8,8 @@ export interface AuthUser {
   omborId?: string; // asosiy (birinchi) biriktirilgan ombor ID
   omborIds?: string[]; // foydalanuvchiga biriktirilgan BARCHA omborlar (birinchisi — asosiy)
   gaznaIds?: string[]; // foydalanuvchiga biriktirilgan gazna ID'lari
+  // Admin belgilagan ko'rinadigan oynalar (menyu manzillari, lib/oynalar.ts). null/yo'q — lavozim bo'yicha standart
+  oynalar?: string[] | null;
 }
 
 const KEY = "yc_user";
@@ -63,11 +67,27 @@ export function omborForUser<T extends { Ombor_ID: string }>(user: AuthUser | nu
   return omborlar.filter(o => ids.includes(String(o.Ombor_ID || "").trim()));
 }
 
-// Sotuvchi ko'ra oladigan sahifalar
-export const SOTUVCHI_ROUTES = ["/", "/sotuv", "/sotuv/tolov", "/mijozlar", "/akt-sverka", "/mahsulot", "/narx-chek", "/gazna", "/xarajat"];
+// Foydalanuvchiga ochiq oynalar (menyu manzillari, lib/oynalar.ts): Admin — hammasi; Oynalar belgilanmagan
+// (yoki eski saqlangan sessiyada maydon yo'q) — lavozim bo'yicha standart, ya'ni avvalgi holat.
+export function ruxsatliOynalar(user: AuthUser | null): string[] {
+  if (!user) return [];
+  if (isAdmin(user)) return OYNALAR.map(o => o.href);
+  const r: readonly unknown[] = Array.isArray(user.oynalar) ? user.oynalar : STANDART_OYNALAR;
+  return r.filter((h): h is string => oynaBeriladimi(h));
+}
 
+// Sahifani ochish mumkinmi: manzil tegishli oynasiga keltiriladi (eng uzun mos — "/sotuv" ruxsati
+// "/sotuv/tolov" ni ochmaydi). Hech qaysi oynaga tegishli bo'lmagan sahifalar — faqat Admin.
 export function canAccess(user: AuthUser | null, path: string): boolean {
   if (!user) return false;
   if (isAdmin(user)) return true;
-  return SOTUVCHI_ROUTES.some(r => path === r || path.startsWith(r + "/"));
+  const k = oynaKaliti(path);
+  return !!k && ruxsatliOynalar(user).includes(k);
+}
+
+// Kirgandan keyin yoki bosh sahifa yopiq bo'lsa ochiladigan oyna: Bosh sahifa → Sotuvlar → menyu tartibida
+// birinchi ochiq oyna. Hech qaysi oyna ochiq bo'lmasa — null.
+export function birinchiOyna(user: AuthUser | null): string | null {
+  if (!user) return null;
+  return ["/", "/sotuv", ...OYNALAR.map(o => o.href)].find(h => canAccess(user, h)) ?? null;
 }

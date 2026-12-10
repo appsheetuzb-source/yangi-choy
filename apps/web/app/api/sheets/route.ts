@@ -5,6 +5,7 @@ import {
   sessiyaTalab, adminmi, foydalanuvchiJadvalimi, foydalanuvchilar, maxfiyniOlibTashla, maxfiyUstunmi, jadvalNomiTogrimi,
 } from "@/lib/sessiya-server";
 import { TOKEN_RE, CHAT_RE } from "@/lib/telegram-server";
+import { parseOynalar } from "@/lib/oynalar";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -45,6 +46,25 @@ function telegramMaydonlari(row: Record<string, unknown>): string | null {
   if (chat && !CHAT_RE.test(chat)) return "Telegram Chat ID noto'g'ri (masalan: 123456789 yoki -1001234567890)";
   if ("Telegram_Chat" in row && chat === "") row.Telegram_Token = "";
   return null;
+}
+
+// Foydalanuvchi.Oynalar — Admin belgilagan ko'rinadigan oynalar (lib/oynalar.ts): faqat mavjud oynalar, takrorsiz,
+// menyu tartibida saqlanadi. Bo'sh — lavozim bo'yicha standart. Qiymat berilib, birorta to'g'ri oyna qolmasa — xato.
+function oynalarMaydoni(row: Record<string, unknown>): string | null {
+  if (!("Oynalar" in row)) return null;
+  const r = parseOynalar(row.Oynalar);
+  if (r !== null && r.length === 0) return "Kamida bitta oyna tanlang";
+  row.Oynalar = r === null ? "" : r.join(",");
+  return null;
+}
+
+// Oynalar ustuni bazada bo'lmasa (server ishga tushishidagi migratsiya o'tmagan) yozuv jimgina tushib qolardi —
+// Admin "saqlandi" deb o'ylardi. Bo'sh qiymat (standart) uchun ustun shart emas.
+const OYNALAR_USTUNI_YOQ = "Oynalar saqlanmadi: bazada «Oynalar» ustuni yo'q. Serverni qayta ishga tushirish kerak.";
+async function oynalarUstuniYoqmi(rows: Record<string, unknown>[]): Promise<boolean> {
+  if (!rows.some(r => tr(r.Oynalar) !== "")) return false;
+  const { headers } = await getSheetData("Foydalanuvchi");
+  return !(headers || []).includes("Oynalar");
 }
 
 export async function GET(request: NextRequest) {
@@ -106,6 +126,8 @@ export async function POST(request: NextRequest) {
       const yangilar: Record<string, unknown>[] = Array.isArray(rows) ? rows : [row];
       if (yangilar.some(r => !r || tr(r.Parol) === "")) return json({ error: "Yangi foydalanuvchiga parol kiriting" }, { status: 400 });
       for (const r of yangilar) { const xato = telegramMaydonlari(r); if (xato) return json({ error: xato }, { status: 400 }); }
+      for (const r of yangilar) { const xato = oynalarMaydoni(r); if (xato) return json({ error: xato }, { status: 400 }); }
+      if (await oynalarUstuniYoqmi(yangilar)) return json({ error: OYNALAR_USTUNI_YOQ }, { status: 500 });
     }
     if (Array.isArray(rows)) await appendRows(sheet, rows);
     else await appendRow(sheet, row);
@@ -135,6 +157,9 @@ export async function PUT(request: NextRequest) {
       payload = boshMaxfiyniOlibTashla(payload);
       const tgXato = telegramMaydonlari(payload);
       if (tgXato) return json({ error: tgXato }, { status: 400 });
+      const oynaXato = oynalarMaydoni(payload);
+      if (oynaXato) return json({ error: oynaXato }, { status: 400 });
+      if (await oynalarUstuniYoqmi([payload])) return json({ error: OYNALAR_USTUNI_YOQ }, { status: 500 });
       const yangiParol = tr(payload.Parol);
       if (yangiParol) {
         const royxat = await foydalanuvchilar();

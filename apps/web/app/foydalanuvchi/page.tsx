@@ -5,6 +5,7 @@ import { usePersistedState } from "@/lib/usePersistedState";
 import FabAdd from "@/components/FabAdd";
 import { parseOmborIds } from "@/lib/ombor-transfer";
 import { TOKEN_RE, CHAT_RE } from "@/lib/telegram-format";
+import { BERILADIGAN_OYNALAR, STANDART_OYNALAR, parseOynalar, standartmi, oynaNomi } from "@/lib/oynalar";
 
 import { useEffect, useState, useCallback } from "react";
 
@@ -23,6 +24,8 @@ interface Foydalanuvchi {
   Telegram_Chat: string;
   // Shaxsiy bot token — server HECH QACHON qaytarmaydi; faqat formada (yangi token kiritish uchun)
   Telegram_Token: string;
+  // Ko'rinadigan oynalar (lib/oynalar.ts): vergul bilan menyu manzillari; bo'sh — lavozim bo'yicha standart
+  Oynalar: string;
 }
 
 interface Ombor { Ombor_ID: string; Nomi: string; }
@@ -34,8 +37,23 @@ const STATUSLAR  = ["Faol", "Nofaol"];
 const EMPTY: Foydalanuvchi = {
   Foydalanuvchi_ID: "", Nomi: "", Lavozim: "", Telefon: "",
   Pochta: "", Ombor_ID: "", Gazna_ID: "", Status: "Faol", Parol: "",
-  Telegram_Chat: "", Telegram_Token: "",
+  Telegram_Chat: "", Telegram_Token: "", Oynalar: "",
 };
+
+// Saqlanadigan Oynalar qiymati: Admin — barcha oynalar (bo'sh); standart bilan bir xil — bo'sh (lavozim bo'yicha);
+// aks holda menyu tartibida "a,b,c"
+function oynalarQiymati(lavozim: string, tanlov: string[] | null): string {
+  if (lavozim === "Admin" || tanlov === null || standartmi(tanlov)) return "";
+  return BERILADIGAN_OYNALAR.map(o => o.href).filter(h => tanlov.includes(h)).join(",");
+}
+
+// Ro'yxat/batafsil oynasi uchun qisqa izoh
+function oynalarIzohi(u: Foydalanuvchi): string {
+  if (u.Lavozim === "Admin") return "Hammasi (Admin)";
+  const r = parseOynalar(u.Oynalar);
+  if (r === null) return "Standart (lavozim bo'yicha)";
+  return r.length ? r.map(oynaNomi).join(", ") : "Hech biri";
+}
 
 type TgHolat = { holat: Record<string, { token: boolean }>; asosiyBot: boolean };
 
@@ -69,6 +87,8 @@ export default function FoydalanuvchiPage() {
   const [drawerOpen, setDrawerOpen]     = useState(false);
   const [editTarget, setEditTarget]     = useState<Foydalanuvchi | null>(null);
   const [form, setForm]                 = useState<Foydalanuvchi>(EMPTY);
+  // Ko'rinadigan oynalar: null — lavozim bo'yicha standart; massiv — Admin qo'lda belgilagan ro'yxat
+  const [oynaTanlov, setOynaTanlov]     = useState<string[] | null>(null);
   const [showParol, setShowParol]       = useState(false);
   const [saving, setSaving]             = useState(false);
   const [saveErr, setSaveErr]           = useState("");
@@ -124,6 +144,7 @@ export default function FoydalanuvchiPage() {
   function openAdd() {
     setEditTarget(null);
     setForm({ ...EMPTY, Foydalanuvchi_ID: uid() });
+    setOynaTanlov(null);
     setShowParol(false);
     setSaveErr("");
     setDrawerOpen(true);
@@ -133,6 +154,7 @@ export default function FoydalanuvchiPage() {
     setEditTarget(u);
     // Joriy parol/bot token ko'rsatilmaydi (server bermaydi): bo'sh qoldirilsa — o'zgarmaydi
     setForm({ ...EMPTY, ...u, Parol: "", Telegram_Token: "" });
+    setOynaTanlov(parseOynalar(u.Oynalar));
     setShowParol(false);
     setSaveErr("");
     setDrawerOpen(true);
@@ -141,10 +163,13 @@ export default function FoydalanuvchiPage() {
   // Yangi foydalanuvchiga parol majburiy; tahrirlashda — ixtiyoriy (bo'sh = o'zgarmaydi)
   const parolKiritilgan = String(form.Parol || "").trim();
   const tgXato = telegramXatosi(form);
+  // Qo'lda belgilashda kamida bitta oyna (hammasini olib tashlash = standartga qaytish emas)
+  const oynaBosh = form.Lavozim !== "Admin" && oynaTanlov !== null && oynaTanlov.length === 0;
   function isValid() {
     if (String(form.Nomi || "").trim() === "" || form.Lavozim === "") return false;
     if (parolKiritilgan && parolKiritilgan.length < 4) return false;
     if (tgXato) return false;
+    if (oynaBosh) return false;
     return editTarget ? true : parolKiritilgan !== "";
   }
 
@@ -162,6 +187,7 @@ export default function FoydalanuvchiPage() {
       // Parol va bot token faqat kiritilgan bo'lsa yuboriladi (bo'sh = o'zgarmaydi); ro'yxatga hech qachon tushmaydi
       const { Parol, Telegram_Token, ...qolgani } = form;
       qolgani.Telegram_Chat = String(qolgani.Telegram_Chat || "").trim();
+      qolgani.Oynalar = oynalarQiymati(form.Lavozim, oynaTanlov);
       const yangiToken = String(Telegram_Token || "").trim();
       const row: Record<string, string> = { ...qolgani };
       if (String(Parol || "").trim()) row.Parol = String(Parol).trim();
@@ -341,6 +367,9 @@ export default function FoydalanuvchiPage() {
                 </div>
               </div>
 
+              {/* Ko'rinadigan oynalar — Admin bu foydalanuvchiga qaysi menyu bo'limlari ko'rinishini belgilaydi */}
+              <OynalarBolimi lavozim={form.Lavozim} tanlov={oynaTanlov} setTanlov={setOynaTanlov} bosh={oynaBosh} />
+
               {/* Ombor — ixtiyoriy. Admin barcha omborlarni ko'radi (bitta standart ombor tanlanadi, bekor qilish mumkin);
                   boshqalarga bir nechta ombor biriktiriladi (vergul bilan saqlanadi) — ular FAQAT shu omborlarni ko'radi.
                   Birinchi tanlangan — asosiy ombor: inventar va sotuvda ayirish shu bo'yicha (lib/ombor-transfer.ts) */}
@@ -501,6 +530,7 @@ export default function FoydalanuvchiPage() {
           { label: "Telefon", value: u.Telefon },
           { label: "Ombor", value: omborNomi(u.Ombor_ID) },
           { label: "Gazna", value: gaznaNomlar(u.Gazna_ID) },
+          { label: "Oynalar", value: oynalarIzohi(u) },
           { label: "Telegram", value: String(u.Telegram_Chat || "").trim()
               ? `${tokenSaqlangan(u.Foydalanuvchi_ID) ? "Shaxsiy bot" : "Asosiy bot"} · ${String(u.Telegram_Chat).trim()}`
               : "Ulanmagan (asosiy guruhga)" },
@@ -835,6 +865,64 @@ function TelegramBolimi({ form, setForm, tokenSaqlangan, asosiyBot, xato }: {
         2) Foydalanuvchi botga /start yozsin yoki botni guruhga qo&apos;shib, guruhga /start yozing.<br />
         3) «Chat ID&apos;ni topish» → chatni tanlang → «Sinab ko&apos;rish» → «Saqlash».
       </p>
+    </div>
+  );
+}
+
+/* ── Ko'rinadigan oynalar ──────────────── */
+// Admin foydalanuvchiga qaysi oynalar (menyu bo'limlari) ko'rinishini belgilaydi (lib/oynalar.ts).
+// tanlov: null — lavozim bo'yicha standart; massiv — qo'lda belgilangan. Birinchi bosishda standart ro'yxat
+// olinadi va bosilgan oyna unga qo'shiladi yoki undan olib tashlanadi.
+function OynalarBolimi({ lavozim, tanlov, setTanlov, bosh }: {
+  lavozim: string;
+  tanlov: string[] | null;
+  setTanlov: React.Dispatch<React.SetStateAction<string[] | null>>;
+  bosh: boolean;
+}) {
+  if (lavozim === "Admin") return (
+    <div className="drawer__section">
+      <p className="drawer__section-label">Ko&apos;rinadigan oynalar</p>
+      <p style={{ fontSize: 12.5, color: "var(--text-3)", lineHeight: 1.45 }}>Admin barcha oynalarni ko&apos;radi.</p>
+    </div>
+  );
+  const joriy: readonly string[] = tanlov ?? STANDART_OYNALAR;
+  const bosish = (href: string) => setTanlov(p => {
+    const cur = p ?? [...STANDART_OYNALAR];
+    const next = cur.includes(href) ? cur.filter(x => x !== href) : [...cur, href];
+    return BERILADIGAN_OYNALAR.map(o => o.href).filter(h => next.includes(h));
+  });
+  const umumiyTanlangan = BERILADIGAN_OYNALAR.some(o => o.umumiy && joriy.includes(o.href));
+  return (
+    <div className="drawer__section">
+      <p className="drawer__section-label">Ko&apos;rinadigan oynalar</p>
+      <div className="pill-group">
+        {BERILADIGAN_OYNALAR.map(o => (
+          <button key={o.href} type="button"
+            className={`pill ${joriy.includes(o.href) ? "pill--active" : ""}`}
+            title={o.umumiy ? "Bu oynada foydalanuvchi bo'yicha cheklov yo'q — kompaniyaning barcha ma'lumoti ko'rinadi" : undefined}
+            onClick={() => bosish(o.href)}>
+            {o.label}{o.umumiy ? " ⚠" : ""}
+          </button>
+        ))}
+      </div>
+      <p style={{ fontSize: 12, color: bosh ? "var(--red, #dc2626)" : "var(--text-3)", fontWeight: bosh ? 600 : 400, marginTop: 8, lineHeight: 1.45 }}>
+        {bosh
+          ? "Kamida bitta oyna tanlang. Kirishni butunlay yopish uchun — Status: Nofaol."
+          : tanlov === null
+            ? "Lavozim bo'yicha standart oynalar. O'zgartirish uchun oynani bosing."
+            : `${tanlov.length} ta oyna tanlangan — foydalanuvchi faqat shularni ko'radi.`}
+        {tanlov !== null && (
+          <button type="button" onClick={() => setTanlov(null)}
+            style={{ marginLeft: 8, fontSize: 12, fontWeight: 700, color: "var(--primary)", background: "none", cursor: "pointer", padding: 0 }}>
+            Standartga qaytarish
+          </button>
+        )}
+      </p>
+      {umumiyTanlangan && (
+        <p style={{ fontSize: 12, color: "#b45309", marginTop: 6, lineHeight: 1.45 }}>
+          ⚠ belgili oynalarda foydalanuvchi bo&apos;yicha cheklov yo&apos;q: kompaniyaning barcha ma&apos;lumoti ko&apos;rinadi va o&apos;zgartirish mumkin.
+        </p>
+      )}
     </div>
   );
 }

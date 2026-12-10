@@ -12,12 +12,15 @@ import { taklifniQaytaOch } from "./pwa-install";
 interface AuthCtx {
   user: AuthUser | null;
   loading: boolean;
+  // Saqlangan sessiya serverdan bir marta yangilandi (yoki javob kelmadi) — oynalar ruxsati yangi.
+  // AppShell shungacha keshdagi ro'yxat bo'yicha yopiq sahifani "ochilmagan" demaydi (yangi berilgan bo'lishi mumkin).
+  tekshirildi: boolean;
   login: (pochta: string, parol: string) => Promise<string | null>;
   logout: () => void;
 }
 
 const Ctx = createContext<AuthCtx>({
-  user: null, loading: true,
+  user: null, loading: true, tekshirildi: false,
   login: async () => "Xato",
   logout: () => {},
 });
@@ -25,16 +28,22 @@ const Ctx = createContext<AuthCtx>({
 /** Tizimdan chiqarilish sababi (login sahifasi bir marta o'qib, xabar ko'rsatadi) */
 export const CHIQISH_SABABI_KEY = "yc_chiqish_sababi";
 const SESSIYA_TEKSHIRUV_MS = 30_000;
+// Server shuncha vaqtda javob bermasa — oynalar ruxsati keshdagi ro'yxat bo'yicha hal qilinadi
+const TEKSHIRUV_KUTISH_MS = 8_000;
 
+// Qiymat bo'yicha solishtirish: o'zgarmagan bo'lsa user yangilanmaydi (sahifalar qayta yuklanmaydi).
+// Yangi maydon qo'shilsa — shu yerga ham qo'shilsin, aks holda o'zgarishi qayta kirguncha ko'rinmaydi.
 const bir = (a: AuthUser, b: AuthUser) =>
   a.id === b.id && a.nomi === b.nomi && a.lavozim === b.lavozim && a.pochta === b.pochta
   && (a.omborId || "") === (b.omborId || "")
   && JSON.stringify(a.omborIds ?? null) === JSON.stringify(b.omborIds ?? null)
-  && (a.gaznaIds || []).join(",") === (b.gaznaIds || []).join(",");
+  && (a.gaznaIds || []).join(",") === (b.gaznaIds || []).join(",")
+  && JSON.stringify(a.oynalar ?? null) === JSON.stringify(b.oynalar ?? null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUserState] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tekshirildi, setTekshirildi] = useState(false);
   // Har muvaffaqiyatli kirishda oshadi. 401 javob faqat so'rov YUBORILGANDAN beri qayta kirilmagan bo'lsa
   // chiqaradi — aks holda kirishdan oldin ketgan (cookie'siz) so'rovning kech 401'i yangi sessiyani buzardi.
   const davr = useRef(0);
@@ -89,6 +98,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(false);
   }, []);
 
+  // Server javobi kechiksa (sekin tarmoq) — kutish cheklangan: keshdagi ro'yxat bilan davom etiladi
+  useEffect(() => {
+    if (tekshirildi) return;
+    const t = window.setTimeout(() => setTekshirildi(true), TEKSHIRUV_KUTISH_MS);
+    return () => window.clearTimeout(t);
+  }, [tekshirildi]);
+
   // Sessiyani serverdan tekshirish/yangilash — rol/ombor o'zgargan bo'lsa yangilanadi, sessiya yaroqsiz bo'lsa
   // (401: parol almashtirilgan, nofaol) — chiqariladi. Server vaqtincha javob bermasa (503/tarmoq) — tegilmaydi.
   // Ilova ochilganda, har 30 soniyada (ekran ko'rinib turganda) va ilovaga qaytilganda (fokus/tarmoq tiklanishi)
@@ -112,10 +128,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const fresh = j?.user;
         const joriy = getUser();
         if (!fresh?.id || !joriy || joriy.id !== fresh.id) return;
-        if (!bir(fresh, joriy)) { setUser(fresh); setUserState(fresh); }
+        if (!bir(fresh, joriy)) setUser(fresh);
+        // Boshqa oyna (tab) localStorage'ni allaqachon yangilagan bo'lishi mumkin — shu tabning o'z holati ham
+        // solishtiriladi, aks holda bu tabda menyu/oynalar ruxsati qayta yuklanguncha eskicha qolardi.
+        // O'zgarmagan bo'lsa — prev qaytadi (qayta chizilmaydi).
+        setUserState(prev => (prev && prev.id === fresh.id && !bir(fresh, prev)) ? fresh : prev);
       })
       .catch(() => {})
-      .finally(() => { tekshirilmoqda.current = false; });
+      .finally(() => { tekshirilmoqda.current = false; setTekshirildi(true); });
   }, []);
 
   useEffect(() => {
@@ -150,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       invalidateSheet();      // oldingi foydalanuvchining keshlangan ma'lumoti qolmasin
       setUser(j.user);
       setUserState(j.user);
+      setTekshirildi(true);   // serverdan hozirgina kelgan — oynalar ruxsati yangi
       taklifniQaytaOch();     // har kirishda "Ilovani o'rnatish" taklifi qayta ko'rsatiladi
       return null;
     } catch (e) {
@@ -165,7 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUserState(null);
   }, []);
 
-  return <Ctx.Provider value={{ user, loading, login, logout }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, loading, tekshirildi, login, logout }}>{children}</Ctx.Provider>;
 }
 
 export function useAuth() { return useContext(Ctx); }
