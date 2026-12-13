@@ -4,7 +4,8 @@ import { fetchSheet, afterWrite } from "@/lib/sheet-cache";
 import { useScrollLock } from "@/lib/use-scroll-lock";
 import FabAdd from "@/components/FabAdd";
 import { useAuth } from "@/lib/AuthContext";
-import { parseGaznaIds } from "@/lib/auth";
+import { adminHuquqi } from "@/lib/lavozim";
+import { parseGaznaIds, adminKabi, egaId } from "@/lib/auth";
 import { usePersistedState } from "@/lib/usePersistedState";
 import IzohSelect from "@/components/IzohSelect";
 import { useIzohOptions } from "@/lib/useIzohOptions";
@@ -51,8 +52,11 @@ export default function XarajatPage() {
   const { user } = useAuth();
   const router = useRouter();
   // Admin emas (Sotuvchi/Omborchi/...) — faqat o'z xarajatlarini ko'radi; Admin — barchasi
-  const isSotuvchi = !!user && user.lavozim !== "Admin";
-  const isAdmin = user?.lavozim === "Admin";
+  const isSotuvchi = !!user && !adminKabi(user);
+  const isAdmin = adminKabi(user);
+  // Agent tanlanmasa xarajat kimning hisobiga yoziladi: Admin2 da — asosiy Admin (pul uning kassasidan ketadi va Foyda
+  // oynasida uning sof foydasidan ayiriladi; kim kiritgani — Qoshdi da), qolganlarda — o'zi
+  const ega = egaId(user);
 
   const [xarajatlar, setXarajatlar] = useState<Xarajat[]>([]);
   const [gaznalar, setGaznalar]     = useState<Gazna[]>([]);
@@ -103,7 +107,7 @@ export default function XarajatPage() {
       const am: Record<string, string> = {};
       fArr.forEach(f => { am[f.Foydalanuvchi_ID] = f.Nomi; });
       setAgentMap(am);
-      setAgentOptions(fArr.filter(f => f.Foydalanuvchi_ID && (f.Lavozim || "") !== "Admin").map(f => ({ id: f.Foydalanuvchi_ID, nomi: f.Nomi })));
+      setAgentOptions(fArr.filter(f => f.Foydalanuvchi_ID && !adminHuquqi(f.Lavozim)).map(f => ({ id: f.Foydalanuvchi_ID, nomi: f.Nomi })));
       const agm: Record<string, string[]> = {};
       fArr.forEach(f => { if (f.Foydalanuvchi_ID) agm[f.Foydalanuvchi_ID] = parseGaznaIds(f.Gazna_ID); });
       setAgentGaznaMap(agm);
@@ -139,7 +143,7 @@ export default function XarajatPage() {
       const row = {
         Xarajat_ID: form.Xarajat_ID, Yil: y, Oy: String(Number(m)), Sana: sana,
         Kategoriya: form.Kategoriya,
-        Agent: form.Agent || user?.id || "",
+        Agent: form.Agent || ega,
         Nomi: form.Nomi, Soni: form.Soni || "1",
         Som: som ? String(som) : "",
         Dollar_kursi: form.Dollar_kursi,
@@ -207,10 +211,15 @@ export default function XarajatPage() {
   const qarzUsd  = jamiUsd - tolovUsd;
   const gaznaNomi = (x: Xarajat) => gaznalar.find(g => g.Gazna_ID === (x.Gazna_ID || x.Gazna_dollar_ID))?.Nomi || "—";
 
-  // Xarajat hisobi: Admin agent tanlasa -> o'sha AGENT hisobi; tanlamasa -> o'z hisobi. Boshqalar -> o'z hisobi
-  const targetGaznaIds = isAdmin
-    ? (form.Agent ? (agentGaznaMap[form.Agent] || []) : (user?.gaznaIds || []))
-    : (user?.gaznaIds || []);
+  // Xarajat hisobi: Admin agent tanlasa -> o'sha AGENT hisobi; tanlamasa yoki ega (Admin2 da — asosiy Admin) tursa -> o'z
+  // hisobi ham. Boshqalar -> o'z hisobi. Tahrirlashda agent almashtirilmagan bo'lsa yozilgan hisobning o'zi ham ro'yxatda:
+  // aks holda tahrirlash ochilishi bilan pul jimgina boshqa kassaga o'tardi (dollar hisobi yo'q agentda summa o'chib ketardi)
+  const agentniki = isAdmin && !!form.Agent;
+  const targetGaznaIds = [
+    ...(agentniki ? agentGaznaMap[form.Agent] || [] : []),
+    ...(!agentniki || form.Agent === ega ? user?.gaznaIds || [] : []),
+    ...(editItem && form.Agent === editItem.Agent ? [editItem.Gazna_ID, editItem.Gazna_dollar_ID] : []),
+  ].filter(Boolean);   // bo'sh qiymat Gazna jadvalidagi ID'siz qatorga mos kelib qolmasin
   const visibleGaznalar = gaznalar.filter(g => targetGaznaIds.includes(g.Gazna_ID));
   const somGaznalar    = visibleGaznalar.filter(g => g.Turi !== "Dollar");
   const dollarGaznalar = visibleGaznalar.filter(g => g.Turi === "Dollar");
@@ -376,7 +385,7 @@ export default function XarajatPage() {
                   <div className="field">
                     <label>Agent</label>
                     <select value={form.Agent} onChange={e => setForm(f => ({ ...f, Agent: e.target.value, Gazna_ID: "", Gazna_dollar_ID: "" }))}>
-                      <option value="">O&apos;zim (tanlanmagan)</option>
+                      <option value="">{ega === user?.id ? "O'zim" : agentMap[ega] || "Admin"} (tanlanmagan)</option>
                       {agentOptions.map(u => <option key={u.id} value={u.id}>{u.nomi}</option>)}
                       {form.Agent && !agentOptions.some(u => u.id === form.Agent) && (
                         <option value={form.Agent}>{agentMap[form.Agent] || form.Agent}</option>

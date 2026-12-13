@@ -5,6 +5,7 @@ import { getSheetData } from "./sheets";
 import { parseGaznaIds } from "./auth";
 import { parseOmborIds } from "./ombor-transfer";
 import { parseOynalar } from "./oynalar";
+import { boshAdminmi, adminHuquqi } from "./lavozim";
 import { SESSIYA_COOKIE, sessiyaOqi, parolIzi } from "./sessiya";
 
 type Qator = Record<string, string>;
@@ -39,12 +40,15 @@ export function foydalanuvchiJadvalimi(sheet: unknown): boolean {
 export interface OchiqFoydalanuvchi {
   id: string; nomi: string; lavozim: string; pochta: string; omborId: string; omborIds: string[]; gaznaIds: string[];
   oynalar: string[] | null;   // Admin belgilagan oynalar (lib/oynalar.ts); null — lavozim bo'yicha standart
+  egaId: string;      // standart agent: Admin2 — asosiy Admin, boshqalar — o'zi (pastda sessiyaKorinishi)
+  egalar: string[];   // "o'ziniki" hisoblanadigan foydalanuvchilar; birinchisi — o'zi
 }
 export function ochiqKorinish(u: Qator, kiritilganLogin = ""): OchiqFoydalanuvchi {
   // Ombor_ID — vergul bilan ajratilgan ro'yxat (bir nechta ombor); omborId — asosiy (birinchi) ombor
   const omborIds = parseOmborIds(u.Ombor_ID);
+  const id = tr(u.Foydalanuvchi_ID);
   return {
-    id: tr(u.Foydalanuvchi_ID),
+    id,
     nomi: tr(u.Nomi),
     lavozim: tr(u.Lavozim) || "Sotuvchi",
     pochta: tr(u.Pochta) || tr(u.Telefon) || kiritilganLogin,
@@ -52,6 +56,60 @@ export function ochiqKorinish(u: Qator, kiritilganLogin = ""): OchiqFoydalanuvch
     omborIds,
     gaznaIds: parseGaznaIds(u.Gazna_ID),
     oynalar: parseOynalar(u.Oynalar),
+    egaId: id,
+    egalar: [id],
+  };
+}
+
+const idsi = (u: Qator) => tr(u.Foydalanuvchi_ID);
+
+// Admin bir nechta bo'lsa — mijozlari eng ko'pi asosiy. Mijozlar vaqtincha o'qilmasa oxirgi aniqlangani qoladi
+// (Admin2 ning standart agenti sakrab ketmasin).
+let _asosiyAdmin = "";
+async function asosiyAdmin(adminlar: Qator[]): Promise<string> {
+  const idlar = adminlar.map(idsi);
+  if (idlar.length < 2) return idlar[0] || "";
+  try {
+    const data = ((await getSheetData("Mijozlar")).data || []) as Qator[];
+    if (data.length > 0) {
+      const soni = new Map(idlar.map(i => [i, 0] as [string, number]));
+      for (const m of data) { const a = tr(m.Agent), n = soni.get(a); if (n !== undefined) soni.set(a, n + 1); }
+      _asosiyAdmin = idlar.reduce((eng, i) => ((soni.get(i) || 0) > (soni.get(eng) || 0) ? i : eng));
+    }
+  } catch { /* oxirgi aniqlangani */ }
+  return idlar.includes(_asosiyAdmin) ? _asosiyAdmin : idlar[0];
+}
+
+/**
+ * Brauzerga beriladigan sessiya egasi (login va /api/auth/me). Admin2 ochiq oynalarda ADMINNING ma'lumoti bilan
+ * ishlaydi: ilovada "o'zimniki" bo'yicha tanlanadigan joylar (agent filtri, to'lov formasidagi mijozlar, kassalar)
+ * uning o'z nomi bo'yicha olinsa — bo'sh chiqardi.
+ *  - Admin2: egaId — asosiy Admin; egalar — o'zi, Adminlar va boshqa Admin2 lar; o'ziga kassa/ombor
+ *    biriktirilmagan bo'lsa — asosiy Adminniki.
+ *  - Admin: egalar — o'zi va Admin2 lar: yordamchi kiritgan to'lov Adminning ro'yxatida ham ko'rinadi.
+ *  - Qolganlar: faqat o'zi.
+ * Nofaol qilinganlar egalar da QOLADI (aks holda ular kiritgan to'lovlar ro'yxatdan jimgina tushib qolardi),
+ * lekin asosiy Admin va kassa/ombor merosi faqat faollardan olinadi.
+ */
+export async function sessiyaKorinishi(u: Qator, royxat: Qator[], kiritilganLogin = ""): Promise<OchiqFoydalanuvchi> {
+  const k = ochiqKorinish(u, kiritilganLogin);
+  if (!adminHuquqi(k.lavozim)) return k;
+  const boshqalar = royxat.filter(x => idsi(x) && idsi(x) !== k.id && adminHuquqi(x.Lavozim));
+  const admin2lar = boshqalar.filter(x => !boshAdminmi(x.Lavozim)).map(idsi);
+  if (boshAdminmi(k.lavozim)) return { ...k, egalar: [k.id, ...admin2lar] };
+  const barchaAdmin = boshqalar.filter(x => boshAdminmi(x.Lavozim));
+  const adminlar = barchaAdmin.filter(x => tr(x.Status) !== "Nofaol");
+  const egalar = [k.id, ...barchaAdmin.map(idsi), ...admin2lar];
+  const egaId = await asosiyAdmin(adminlar);
+  if (!egaId) return { ...k, egalar };
+  const tartib = [...adminlar.filter(a => idsi(a) === egaId), ...adminlar.filter(a => idsi(a) !== egaId)];
+  const meros = (oziniki: string[], ol: (a: Qator) => string[]) =>
+    oziniki.length > 0 ? oziniki : tartib.map(ol).find(r => r.length > 0) || [];
+  const omborIds = meros(k.omborIds, a => parseOmborIds(a.Ombor_ID));
+  return {
+    ...k, egaId, egalar,
+    omborIds, omborId: omborIds[0] || "",
+    gaznaIds: meros(k.gaznaIds, a => parseGaznaIds(a.Gazna_ID)),
   };
 }
 
@@ -68,7 +126,7 @@ export async function foydalanuvchilar(): Promise<Qator[] | null> {
 export type ChiqishSababi = "parol" | "nofaol" | "sessiya";
 
 export type SessiyaNatija =
-  | { holat: "ok"; u: Qator }
+  | { holat: "ok"; u: Qator; royxat: Qator[] }
   | { holat: "yoq"; sabab: ChiqishSababi }   // sessiya yo'q / yaroqsiz / foydalanuvchi nofaol / parol almashgan → 401
   | { holat: "xato" };     // foydalanuvchilarni o'qib bo'lmadi → 503 (tizimdan CHIQARILMAYDI)
 
@@ -83,7 +141,7 @@ export async function sessiyaFoydalanuvchisi(req: NextRequest): Promise<SessiyaN
   // Parol almashtirilgan (o'zi yoki admin) — shu foydalanuvchining BARCHA qurilmalaridagi eski sessiyalar bekor.
   // Parolni almashtirgan qurilma yangi izli cookie oladi (/api/auth/parol, /api/sheets PUT) va tizimda qoladi.
   if (parolIzi(u.Foydalanuvchi_ID, u.Parol) !== s.p) return { holat: "yoq", sabab: "parol" };
-  return { holat: "ok", u };
+  return { holat: "ok", u, royxat };
 }
 
 /** 401 javob matni sababga qarab */
@@ -93,15 +151,29 @@ export function chiqishMatni(sabab: ChiqishSababi): string {
     : "Avtorizatsiya kerak. Qaytadan kiring.";
 }
 
-export function adminmi(u: Qator): boolean { return tr(u.Lavozim) === "Admin"; }
+/** Faqat bosh Admin: foydalanuvchilarni va ularning Telegram botlarini boshqaradi. Admin2 — YO'Q (lib/lavozim.ts) */
+export function adminmi(u: Qator): boolean { return boshAdminmi(u.Lavozim); }
+
+/**
+ * Foydalanuvchi o'zgartirilgach (yangi — yoziladigan ustunlar) yoki o'chirilgach (yangi = null) kamida bitta FAOL Admin
+ * qoladimi. Qolmasa foydalanuvchilarni ilovada hech kim boshqara olmay qolardi (Admin2 ham — lib/lavozim.ts): yagona Admin
+ * o'z lavozimini adashib «Admin2» qilib saqlashi kifoya edi.
+ */
+export function adminQoladimi(royxat: Qator[], idColumn: string, idValue: unknown, yangi: Record<string, unknown> | null): boolean {
+  return royxat.some(x => {
+    const q = tr(x[idColumn]) === tr(idValue) ? yangi && { ...x, ...yangi } : x;
+    return !!q && boshAdminmi(q.Lavozim) && tr(q.Status) !== "Nofaol";
+  });
+}
+export const ADMIN_QOLSIN = "Kamida bitta faol Admin qolishi kerak. Avval boshqa foydalanuvchiga «Admin» lavozimini bering.";
 
 /**
  * API yo'li boshida: sessiya egasini qaytaradi yoki tayyor xato javobini (401 / 503).
  *   const s = await sessiyaTalab(req); if ("javob" in s) return s.javob;
  */
-export async function sessiyaTalab(req: NextRequest): Promise<{ u: Qator } | { javob: NextResponse }> {
+export async function sessiyaTalab(req: NextRequest): Promise<{ u: Qator; royxat: Qator[] } | { javob: NextResponse }> {
   const s = await sessiyaFoydalanuvchisi(req);
-  if (s.holat === "ok") return { u: s.u };
+  if (s.holat === "ok") return { u: s.u, royxat: s.royxat };
   if (s.holat === "xato") {
     return { javob: NextResponse.json({ error: "Server bilan bog'lanib bo'lmadi. Qayta urinib ko'ring." }, { status: 503, headers: { "Cache-Control": "no-store" } }) };
   }

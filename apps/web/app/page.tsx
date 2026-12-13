@@ -2,7 +2,7 @@
 
 import { fetchSheets } from "@/lib/sheet-cache";
 import { useAuth } from "@/lib/AuthContext";
-import { canAccess } from "@/lib/auth";
+import { canAccess, adminKabi } from "@/lib/auth";
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ayirboshlashmi } from "@/lib/mijoz-ledger";
@@ -150,7 +150,7 @@ export default function Home() {
 
     // Gazna balans
     // Gazna joriy balans = boshlangich + kirim(S_tolov) - chiqim(X_tolov + Xarajat)
-    const gaznaList = user?.lavozim==="Admin" ? gaznalar : gaznalar.filter(g=>myGaznaIds.includes(g.Gazna_ID));
+    const gaznaList = adminKabi(user) ? gaznalar : gaznalar.filter(g=>myGaznaIds.includes(g.Gazna_ID));
     let gaznaSom=0, gaznaDollar=0;
     gaznaList.forEach(g=>{
       const isD = g.Turi==="Dollar";

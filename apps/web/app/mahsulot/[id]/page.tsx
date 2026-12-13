@@ -5,7 +5,7 @@ import { useEffect, useState, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { birlikOf, miqdor3 } from "@/lib/birlik";
 import { useAuth } from "@/lib/AuthContext";
-import { userOmborIds } from "@/lib/auth";
+import { userOmborIds, adminKabi } from "@/lib/auth";
 import OmborBiriktirilmagan from "@/components/OmborBiriktirilmagan";
 import { readOmbor2, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
 
@@ -99,7 +99,7 @@ export default function MahsulotDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
-  const isAdmin = user?.lavozim === "Admin";
+  const isAdmin = adminKabi(user);
   // Biriktirilgan BARCHA omborlar (bir nechta bo'lishi mumkin)
   const myOmborsKey = userOmborIds(user).join(",");
 

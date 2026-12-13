@@ -9,7 +9,7 @@ import { birlikOf, fmtMiqdor } from "@/lib/birlik";
 import { useRouter } from "next/navigation";
 import { qidiruvMos } from "@/lib/qidiruv";
 import { useAuth } from "@/lib/AuthContext";
-import { userOmborIds } from "@/lib/auth";
+import { userOmborIds, adminKabi } from "@/lib/auth";
 
 interface Mahsulot {
   Mahsulot_ID: string; Ombor_ID: string; Nomi: string;
@@ -35,7 +35,7 @@ export default function NarxChekPage() {
   const [globalBalans, setGlobalBalans] = useState<Record<string, number>>({});
   const [invByOmbor, setInvByOmbor]   = useState<Record<string, Record<string, number>>>({});
   // "Omborda bor": Admin → barcha omborlar jami; boshqalar → FAQAT o'ziga biriktirilgan omborlar yig'indisi
-  const myOmborsKey = user?.lavozim === "Admin" ? null : userOmborIds(user).join(",");
+  const myOmborsKey = adminKabi(user) ? null : userOmborIds(user).join(",");
   const balans = useMemo<Record<string, number>>(() => {
     if (myOmborsKey === null) return globalBalans;
     const sum: Record<string, number> = {};

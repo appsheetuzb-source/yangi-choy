@@ -8,7 +8,7 @@ import { qidiruvMos } from "@/lib/qidiruv";
 import FabAdd from "@/components/FabAdd";
 import ProductDrawer from "@/components/ProductDrawer";
 import { useAuth } from "@/lib/AuthContext";
-import { userOmborIds } from "@/lib/auth";
+import { userOmborIds, adminKabi } from "@/lib/auth";
 import OmborBiriktirilmagan from "@/components/OmborBiriktirilmagan";
 import { computeInvByOmbor, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
 
@@ -39,7 +39,7 @@ interface Ombor {
 export default function MahsulotPage() {
   const { user } = useAuth();
   const router = useRouter();
-  const isAdmin = user?.lavozim === "Admin";
+  const isAdmin = adminKabi(user);
   // Non-admin (Sotuvchi/Omborchi) faqat o'ziga biriktirilgan ombor(lar) mahsulotlarini ko'radi.
   // myOmbors — barcha biriktirilganlar (birinchisi asosiy); bo'sh bo'lsa — hech narsa ko'rsatilmaydi
   const myOmborsKey = userOmborIds(user).join(",");

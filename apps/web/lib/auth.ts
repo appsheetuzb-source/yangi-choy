@@ -1,15 +1,20 @@
-import { OYNALAR, STANDART_OYNALAR, oynaKaliti, oynaBeriladimi } from "./oynalar";
+import { OYNALAR, standartOynalar, oynaKaliti, oynaBeriladimi } from "./oynalar";
+import { adminHuquqi, boshAdminmi } from "./lavozim";
 
 export interface AuthUser {
   id: string;
   nomi: string;
-  lavozim: string; // "Admin" | "Sotuvchi" | "Omborchi" | ...
+  lavozim: string; // "Admin" | "Admin2" | "Sotuvchi" | ... (lib/lavozim.ts)
   pochta: string;
   omborId?: string; // asosiy (birinchi) biriktirilgan ombor ID
   omborIds?: string[]; // foydalanuvchiga biriktirilgan BARCHA omborlar (birinchisi — asosiy)
   gaznaIds?: string[]; // foydalanuvchiga biriktirilgan gazna ID'lari
   // Admin belgilagan ko'rinadigan oynalar (menyu manzillari, lib/oynalar.ts). null/yo'q — lavozim bo'yicha standart
   oynalar?: string[] | null;
+  // Kimning ma'lumoti bilan ishlaydi (server hisoblaydi — lib/sessiya-server.ts sessiyaKorinishi). To'g'ridan-to'g'ri
+  // emas, pastdagi egaId() / egaIdlari() orqali o'qilsin: eski saqlangan sessiyada bu maydonlar yo'q.
+  egaId?: string;
+  egalar?: string[];
 }
 
 const KEY = "yc_user";
@@ -30,12 +35,23 @@ export function clearUser() {
   localStorage.removeItem(KEY);
 }
 
-export function isAdmin(user: AuthUser | null) {
-  return user?.lavozim === "Admin";
+/** Barcha ma'lumotni ko'radi va o'zgartiradi: Admin va Admin2 (lib/lavozim.ts) */
+export function adminKabi(user: AuthUser | null): boolean {
+  return adminHuquqi(user?.lavozim);
 }
 
-export function isSotuvchi(user: AuthUser | null) {
-  return user?.lavozim === "Sotuvchi";
+/**
+ * "O'ziniki" hisoblanadigan foydalanuvchilar — ro'yxatlardagi boshlang'ich agent filtri va to'lov formasidagi mijozlar:
+ * Admin2 → o'zi va Adminlar; Admin → o'zi va Admin2 lar; qolganlar → faqat o'zi.
+ */
+export function egaIdlari(user: AuthUser | null): string[] {
+  if (!user?.id) return [];
+  return Array.isArray(user.egalar) && user.egalar.length > 0 ? user.egalar : [user.id];
+}
+
+/** Bitta agent tanlanadigan joylar uchun standart (yangi sotuv, Klient, Foyda): Admin2 → asosiy Admin, qolganlar → o'zi */
+export function egaId(user: AuthUser | null): string {
+  return user?.egaId || user?.id || "";
 }
 
 // Vergul bilan ajratilgan Gazna_ID matnini massivga aylantirish
@@ -43,10 +59,10 @@ export function parseGaznaIds(raw?: string): string[] {
   return (raw || "").split(",").map(s => s.trim()).filter(Boolean);
 }
 
-// Foydalanuvchiga ko'rinadigan gaznalar: Admin → barchasi, boshqalar → o'ziga biriktirilgan (Gazna_ID)
+// Foydalanuvchiga ko'rinadigan gaznalar: Admin/Admin2 → barchasi, boshqalar → o'ziga biriktirilgan (Gazna_ID)
 export function gaznaForUser<T extends { Gazna_ID: string }>(user: AuthUser | null, gaznalar: T[]): T[] {
   if (!user) return [];
-  if (user.lavozim === "Admin") return gaznalar;
+  if (adminKabi(user)) return gaznalar;
   const ids = user.gaznaIds || [];
   return gaznalar.filter(g => ids.includes(g.Gazna_ID));
 }
@@ -59,20 +75,38 @@ export function userOmborIds(user: AuthUser | null): string[] {
   return (user.omborId || "").split(",").map(s => s.trim()).filter(Boolean);
 }
 
-// Foydalanuvchiga ko'rinadigan omborlar: Admin → barchasi, boshqalar → faqat o'ziga biriktirilganlar
+// Foydalanuvchiga ko'rinadigan omborlar: Admin/Admin2 → barchasi, boshqalar → faqat o'ziga biriktirilganlar
 export function omborForUser<T extends { Ombor_ID: string }>(user: AuthUser | null, omborlar: T[]): T[] {
   if (!user) return [];
-  if (user.lavozim === "Admin") return omborlar;
+  if (adminKabi(user)) return omborlar;
   const ids = userOmborIds(user);
   return omborlar.filter(o => ids.includes(String(o.Ombor_ID || "").trim()));
 }
 
+// To'lovni TAHRIRLASHDA tanlash mumkin bo'lgan mijozlar: yangi to'lovdagilar ("o'ziniki" — egaIdlari), Admin/Admin2 ga
+// qo'shimcha — to'lovni kiritgan agentniki va joriy mijozning agentiniki (boshqa agentning to'lovini tuzatayotganda).
+// To'lovning JORIY mijozi har doim ro'yxatda (agenti almashgan bo'lsa ham nomi ko'rinsin).
+export function tolovMijozlari<T extends { Mijoz_ID: string; Agent?: string }>(
+  user: AuthUser | null, mijozlar: T[], tolov: { Mijoz_ID: string; Agent?: string } | null,
+): T[] {
+  if (!user || !tolov) return [];
+  const s = (v: unknown) => String(v ?? "").trim();
+  const joriyId = s(tolov.Mijoz_ID);
+  const agentlar = new Set(egaIdlari(user).map(s));
+  if (adminKabi(user)) {
+    agentlar.add(s(tolov.Agent));
+    agentlar.add(s(mijozlar.find(m => s(m.Mijoz_ID) === joriyId)?.Agent));
+  }
+  agentlar.delete("");
+  return mijozlar.filter(m => s(m.Mijoz_ID) !== "" && (s(m.Mijoz_ID) === joriyId || agentlar.has(s(m.Agent))));
+}
+
 // Foydalanuvchiga ochiq oynalar (menyu manzillari, lib/oynalar.ts): Admin — hammasi; Oynalar belgilanmagan
-// (yoki eski saqlangan sessiyada maydon yo'q) — lavozim bo'yicha standart, ya'ni avvalgi holat.
+// (yoki eski saqlangan sessiyada maydon yo'q) — lavozim bo'yicha standart (Admin2 — beriladigan barcha oynalar).
 export function ruxsatliOynalar(user: AuthUser | null): string[] {
   if (!user) return [];
-  if (isAdmin(user)) return OYNALAR.map(o => o.href);
-  const r: readonly unknown[] = Array.isArray(user.oynalar) ? user.oynalar : STANDART_OYNALAR;
+  if (boshAdminmi(user.lavozim)) return OYNALAR.map(o => o.href);
+  const r: readonly unknown[] = Array.isArray(user.oynalar) ? user.oynalar : standartOynalar(user.lavozim);
   return r.filter((h): h is string => oynaBeriladimi(h));
 }
 
@@ -80,7 +114,7 @@ export function ruxsatliOynalar(user: AuthUser | null): string[] {
 // "/sotuv/tolov" ni ochmaydi). Hech qaysi oynaga tegishli bo'lmagan sahifalar — faqat Admin.
 export function canAccess(user: AuthUser | null, path: string): boolean {
   if (!user) return false;
-  if (isAdmin(user)) return true;
+  if (boshAdminmi(user.lavozim)) return true;
   const k = oynaKaliti(path);
   return !!k && ruxsatliOynalar(user).includes(k);
 }

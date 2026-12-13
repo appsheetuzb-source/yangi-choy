@@ -7,6 +7,7 @@ import IzohSelect from "@/components/IzohSelect";
 import { useIzohOptions } from "@/lib/useIzohOptions";
 import { taminotchiNomi, ochirilganmi, nomiYoqolgan } from "@/lib/taminotchi-nom";
 import { useAuth } from "@/lib/AuthContext";
+import { adminKabi } from "@/lib/auth";
 import { xaridFoizi, foizMatn, qatorFoizi } from "@/lib/chegirma";
 import { blokdagiDona, blokMosla, blokYukla, blokSaqla, blokTahrir, blokMatn } from "@/lib/blok";
 import { fmtSon } from "@/lib/birlik";
@@ -139,7 +140,7 @@ export default function XaridDetailPage() {
 
   const [xarid, setXarid]             = useState<Xarid | null>(null);
   const { user } = useAuth();
-  const isAdmin = user?.lavozim === "Admin";
+  const isAdmin = adminKabi(user);
   const [savat, setSavat]             = useState<XaridSavat[]>([]);
   // Tahrirlash oynasidagi chegirma (yangi xarid formasidagi kabi)
   const [editChegHa, setEditChegHa]     = useState(false);

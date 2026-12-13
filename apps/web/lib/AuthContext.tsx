@@ -38,7 +38,9 @@ const bir = (a: AuthUser, b: AuthUser) =>
   && (a.omborId || "") === (b.omborId || "")
   && JSON.stringify(a.omborIds ?? null) === JSON.stringify(b.omborIds ?? null)
   && (a.gaznaIds || []).join(",") === (b.gaznaIds || []).join(",")
-  && JSON.stringify(a.oynalar ?? null) === JSON.stringify(b.oynalar ?? null);
+  && JSON.stringify(a.oynalar ?? null) === JSON.stringify(b.oynalar ?? null)
+  && (a.egaId || "") === (b.egaId || "")
+  && JSON.stringify(a.egalar ?? null) === JSON.stringify(b.egalar ?? null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUserState] = useState<AuthUser | null>(null);

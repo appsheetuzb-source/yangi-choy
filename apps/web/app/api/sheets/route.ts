@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSheetData, getSheetNames, getMultipleSheets, getSheetDataWhere, appendRow, appendRows, updateRow, deleteRow } from "@/lib/sheets";
 import { sessiyaYarat, sessiyaCookie, parolIzi } from "@/lib/sessiya";
 import {
-  sessiyaTalab, adminmi, foydalanuvchiJadvalimi, foydalanuvchilar, maxfiyniOlibTashla, maxfiyUstunmi, jadvalNomiTogrimi,
+  sessiyaTalab, adminmi, adminQoladimi, ADMIN_QOLSIN, foydalanuvchiJadvalimi, foydalanuvchilar, maxfiyniOlibTashla, maxfiyUstunmi, jadvalNomiTogrimi,
 } from "@/lib/sessiya-server";
 import { TOKEN_RE, CHAT_RE } from "@/lib/telegram-server";
 import { parseOynalar } from "@/lib/oynalar";
@@ -160,6 +160,7 @@ export async function PUT(request: NextRequest) {
       const oynaXato = oynalarMaydoni(payload);
       if (oynaXato) return json({ error: oynaXato }, { status: 400 });
       if (await oynalarUstuniYoqmi([payload])) return json({ error: OYNALAR_USTUNI_YOQ }, { status: 500 });
+      if (!adminQoladimi(s.royxat, idColumn, idValue, payload)) return json({ error: ADMIN_QOLSIN }, { status: 400 });
       const yangiParol = tr(payload.Parol);
       if (yangiParol) {
         const royxat = await foydalanuvchilar();
@@ -191,7 +192,10 @@ export async function DELETE(request: NextRequest) {
     }
     if (!jadvalNomiTogrimi(sheet)) return json({ error: NOM_XATO }, { status: 400 });
     if (maxfiyUstunmi(idColumn)) return json({ error: MAXFIY_USTUN_TAQIQ }, { status: 400 });
-    if (foydalanuvchiJadvalimi(sheet) && !adminmi(s.u)) return json({ error: ADMIN_KERAK }, { status: 403 });
+    if (foydalanuvchiJadvalimi(sheet)) {
+      if (!adminmi(s.u)) return json({ error: ADMIN_KERAK }, { status: 403 });
+      if (!adminQoladimi(s.royxat, idColumn, idValue, null)) return json({ error: ADMIN_QOLSIN }, { status: 400 });
+    }
     await deleteRow(sheet, idColumn, idValue);
     return json({ success: true });
   } catch (error) {

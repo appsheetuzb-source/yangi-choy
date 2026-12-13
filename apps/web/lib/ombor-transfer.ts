@@ -9,6 +9,8 @@
 // Global qoldiq: G[p] = Σ_w INV[w][p] = Σ Xarid − Σ(Ombor_2 BO'SH) Sotuv
 // (Transfer qatorlari — Ombor_2 to'la — global hisobda o'zaro qisqaradi, double-count bo'lmaydi.)
 
+import { adminHuquqi, boshAdminmi } from "./lavozim";
+
 export interface MijozLike { Dokon_Ombor_ID?: string }
 export interface FoydalanuvchiLike { Foydalanuvchi_ID: string; Ombor_ID?: string; Lavozim?: string }
 
@@ -49,20 +51,23 @@ export function omborByAgent(users: FoydalanuvchiLike[]): Record<string, string>
 }
 
 /**
- * Do'kon (shop) omborlari to'plami — Sotuvchi (non-Admin) foydalanuvchilarning ASOSIY omborlari,
- * Admin omborlaridan (asosiy) TASHQARI. FOYDALANUVCHI ma'lumotidan quriladi (Ombor_ID + Lavozim):
+ * Do'kon (shop) omborlari to'plami — Sotuvchi (Admin/Admin2 EMAS) foydalanuvchilarning ASOSIY omborlari,
+ * bosh Admin omborlaridan (asosiy) TASHQARI. FOYDALANUVCHI ma'lumotidan quriladi (Ombor_ID + Lavozim):
  *  - BARQAROR — mijoz Dokon_Ombor_ID keshiga bog'liq emas (do'kon o'z omboridan sotishi kafolatlanadi)
  *  - Legacy " Ombor_2"=Asosiy ni transferdan ajratish uchun ham ishlatiladi (Asosiy do'kon ombori emas)
  *  - Qo'shimcha (2-, 3-...) omborlar hisobga OLINMAYDI: sotuvchiga faqat ko'rish uchun "Asosiy ombor"
  *    berilsa, u do'kon omboriga aylanib, eski Ombor_2=Asosiy qatorlari transferga o'tib ketmasin.
+ *  - Admin2 QATNASHMAYDI: uning ombori do'kon qo'shmaydi ham, do'konni ro'yxatdan chiqarmaydi ham. Aks holda Admin2 ga
+ *    do'kon ombori tanlansa, o'sha do'konga barcha transferlar hisobdan tushib, hammada qoldiq buzilardi.
+ * Admin/Admin2 ning lavozimi yoki ombori almashishi to'plamni o'zgartirsa — Foydalanuvchi formasi ogohlantiradi.
  */
 export function shopWarehouseSet(foydalanuvchilar: FoydalanuvchiLike[]): Set<string> {
   const adminOmbor = new Set<string>();
-  for (const u of foydalanuvchilar) { const o = asosiyOmbor(u.Ombor_ID); if (t(u.Lavozim) === "Admin" && o) adminOmbor.add(o); }
+  for (const u of foydalanuvchilar) { const o = asosiyOmbor(u.Ombor_ID); if (boshAdminmi(u.Lavozim) && o) adminOmbor.add(o); }
   const s = new Set<string>();
   for (const u of foydalanuvchilar) {
     const o = asosiyOmbor(u.Ombor_ID);
-    if (o && t(u.Lavozim) && t(u.Lavozim) !== "Admin" && !adminOmbor.has(o)) s.add(o);
+    if (o && t(u.Lavozim) && !adminHuquqi(u.Lavozim) && !adminOmbor.has(o)) s.add(o);
   }
   return s;
 }

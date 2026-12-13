@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateCell } from "@/lib/sheets";
-import { sessiyaTalab, adminmi, foydalanuvchiJadvalimi, maxfiyUstunmi, jadvalNomiTogrimi } from "@/lib/sessiya-server";
+import { sessiyaTalab, adminmi, adminQoladimi, ADMIN_QOLSIN, foydalanuvchiJadvalimi, maxfiyUstunmi, jadvalNomiTogrimi } from "@/lib/sessiya-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,8 +21,9 @@ export async function POST(request: NextRequest) {
     if (maxfiyUstunmi(idColumn) || maxfiyUstunmi(column)) {
       return NextResponse.json({ error: "Bu ustunni bu yerda o'zgartirib bo'lmaydi" }, { status: 400 });
     }
-    if (foydalanuvchiJadvalimi(sheet) && !adminmi(s.u)) {
-      return NextResponse.json({ error: "Foydalanuvchilarni faqat Admin o'zgartira oladi" }, { status: 403 });
+    if (foydalanuvchiJadvalimi(sheet)) {
+      if (!adminmi(s.u)) return NextResponse.json({ error: "Foydalanuvchilarni faqat Admin o'zgartira oladi" }, { status: 403 });
+      if (!adminQoladimi(s.royxat, idColumn, idValue, { [column]: value })) return NextResponse.json({ error: ADMIN_QOLSIN }, { status: 400 });
     }
 
     await updateCell(sheet, idColumn, idValue, column, value);

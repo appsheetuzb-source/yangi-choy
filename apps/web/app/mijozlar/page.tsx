@@ -3,6 +3,7 @@ import { fetchSheet, afterWrite } from "@/lib/sheet-cache";
 import { useScrollLock } from "@/lib/use-scroll-lock";
 import FabAdd from "@/components/FabAdd";
 import { useAuth } from "@/lib/AuthContext";
+import { adminKabi, egaId } from "@/lib/auth";
 import { usePersistedState } from "@/lib/usePersistedState";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
@@ -103,7 +104,7 @@ export default function MijozlarPage() {
   const router = useRouter();
   const { user } = useAuth();
   // Admin emas (Sotuvchi/Omborchi/...) — faqat o'z agentiga tegishli mijozlarni ko'radi
-  const isSotuvchi = !!user && user.lavozim !== "Admin";
+  const isSotuvchi = !!user && !adminKabi(user);
   const [mijozlar, setMijozlar]         = useState<Mijoz[]>([]);
   const [balansMap, setBalansMap]       = useState<Record<string, MijozBalans>>({});
   const [sotuvSomMap, setSotuvSomMap]   = useState<Record<string, number>>({});
@@ -223,8 +224,10 @@ export default function MijozlarPage() {
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
-  // Admin ham (sotuv/pul-ayirish bilan bir xil) kirganda o'z agentiga bog'lanadi; "Barchasi" ni qo'lda tanlash mumkin
-  useEffect(() => { if (user?.id) setActiveAgent(user.id); }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Admin ham (sotuv/pul-ayirish bilan bir xil) kirganda o'z agentiga bog'lanadi (Admin2 — asosiy Adminga);
+  // "Barchasi" ni qo'lda tanlash mumkin
+  const ega = egaId(user);
+  useEffect(() => { if (ega) setActiveAgent(ega); }, [ega]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const baseList = useMemo(()=>mijozlar.filter(m => {
     // Sotuvchi faqat o'z mijozlarini ko'radi

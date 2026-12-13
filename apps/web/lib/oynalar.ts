@@ -1,7 +1,8 @@
 // Oynalar (menyu bo'limlari) ko'rinishi. Admin har bir foydalanuvchiga qaysi oynalar ko'rinishini
 // Foydalanuvchi sahifasida, foydalanuvchini tahrirlab belgilaydi → Foydalanuvchi.Oynalar ustuni
 // (vergul bilan ajratilgan menyu manzillari, masalan "/,/sotuv,/mijozlar").
-//  - Bo'sh — lavozim bo'yicha standart (STANDART_OYNALAR: Admin bo'lmaganlar shu paytgacha ocha olgan oynalar).
+//  - Bo'sh — lavozim bo'yicha standart (standartOynalar): Admin2 — beriladigan BARCHA oynalar,
+//    qolganlar — STANDART_OYNALAR (Admin bo'lmaganlar shu paytgacha ocha olgan oynalar).
 //  - Admin har doim BARCHA oynalarni ko'radi (o'zini bloklab qo'yolmaydi).
 // Menyu (Sidebar), sahifaga kirish tekshiruvi (AppShell → lib/auth.ts canAccess), bosh sahifa havolalari,
 // Foydalanuvchi formasi va server (saqlashda tozalash, push qabul qiluvchilar) shu ro'yxatdan foydalanadi.
@@ -9,6 +10,8 @@
 //
 // MUHIM: bu interfeysni (menyu va sahifalarni) boshqaradi. Ma'lumotlar sahifalar ichida lavozim bo'yicha
 // cheklanadi; oyna yashirilgani API orqali o'qishni to'smaydi.
+
+import { ADMIN2, adminHuquqi } from "./lavozim";
 
 export interface Oyna {
   href: string;
@@ -49,8 +52,13 @@ const OYNA: Record<string, Oyna> = Object.fromEntries(OYNALAR.map(o => [o.href, 
 /** Foydalanuvchiga berish mumkin bo'lgan oynalar (menyu tartibida) */
 export const BERILADIGAN_OYNALAR: readonly Oyna[] = OYNALAR.filter(o => !o.faqatAdmin);
 
-/** Admin bo'lmagan foydalanuvchiga Oynalar belgilanmaganda ochiq oynalar */
+/** Oddiy foydalanuvchiga (Sotuvchi, Omborchi, Hisobchi) Oynalar belgilanmaganda ochiq oynalar */
 export const STANDART_OYNALAR: readonly string[] = OYNALAR.filter(o => o.standart).map(o => o.href);
+
+/** Oynalar belgilanmaganda ochiq oynalar — lavozim bo'yicha (Admin2 — beriladigan hammasi) */
+export function standartOynalar(lavozim: unknown): readonly string[] {
+  return String(lavozim ?? "").trim() === ADMIN2 ? BERILADIGAN_OYNALAR.map(o => o.href) : STANDART_OYNALAR;
+}
 
 export function oynaNomi(href: string): string {
   return OYNA[href]?.label || href;
@@ -101,8 +109,20 @@ export function parseOynalar(raw: unknown): string[] | null {
   return BERILADIGAN_OYNALAR.filter(o => bor.has(o.href)).map(o => o.href);
 }
 
-/** Tanlov standart ro'yxat bilan bir xilmi (tartibdan qat'i nazar) */
-export function standartmi(tanlov: readonly string[]): boolean {
-  const t = new Set(tanlov);
-  return t.size === STANDART_OYNALAR.length && STANDART_OYNALAR.every(h => t.has(h));
+/**
+ * Formada lavozim almashtirilganda qo'lda belgilangan ro'yxat. Admin2 uchun belgilangani oddiy lavozimga o'tkazilsa — faqat
+ * o'sha lavozimning standart oynalari qoladi: aks holda Admin2 dan tushirilgan xodimda Statistika, Firma kabi umumiy oynalar
+ * jimgina ochiq qolardi (ro'yxati belgilanmagan Admin2 esa standartga qaytardi). Boshqa hollarda ro'yxat o'zgarmaydi.
+ */
+export function oynalarMosla(tanlov: string[] | null, eskiLavozim: unknown, yangiLavozim: unknown): string[] | null {
+  if (!tanlov || !adminHuquqi(eskiLavozim) || adminHuquqi(yangiLavozim)) return tanlov;
+  const st = standartOynalar(yangiLavozim);
+  const r = tanlov.filter(h => st.includes(h));
+  return r.length > 0 && r.length < st.length ? r : null;
+}
+
+/** Tanlov shu lavozimning standart ro'yxati bilan bir xilmi (tartibdan qat'i nazar) */
+export function standartmi(tanlov: readonly string[], lavozim: unknown): boolean {
+  const t = new Set(tanlov), st = standartOynalar(lavozim);
+  return t.size === st.length && st.every(h => t.has(h));
 }

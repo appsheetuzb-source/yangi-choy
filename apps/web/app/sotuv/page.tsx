@@ -6,7 +6,8 @@ import { useIzohOptions } from "@/lib/useIzohOptions";
 import FabAdd from "@/components/FabAdd";
 import ProductDrawer, { type ProductRow } from "@/components/ProductDrawer";
 import { useAuth } from "@/lib/AuthContext";
-import { userOmborIds, omborForUser } from "@/lib/auth";
+import { userOmborIds, omborForUser, adminKabi, egaId } from "@/lib/auth";
+import { useEgaFiltri } from "@/lib/useEgaFiltri";
 import { dokonOmbor, manbaOmbor, omborByAgent, shopWarehouseSet } from "@/lib/ombor-transfer";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { birlikOf, fmtSon } from "@/lib/birlik";
@@ -441,8 +442,8 @@ export default function SotuvPage() {
   const router = useRouter();
   const { user } = useAuth();
   // Admin emas (Sotuvchi/Omborchi/...) — faqat o'z agentiga tegishli ma'lumotni ko'radi
-  const isSotuvchi = !!user && user.lavozim !== "Admin";
-  const isAdmin = user?.lavozim === "Admin";
+  const isSotuvchi = !!user && !adminKabi(user);
+  const isAdmin = adminKabi(user);
   const [sotuvlar, setSotuvlar]             = useState<Sotuv[]>([]);
   const [savatSomMap, setSavatSomMap]       = useState<Record<string,SotuvSavatRow[]>>({});
   const [savatDollarMap, setSavatDollarMap] = useState<Record<string,SotuvSavatDollarRow[]>>({});
@@ -617,8 +618,8 @@ export default function SotuvPage() {
   },[]);
 
   useEffect(()=>{loadData();},[loadData]);
-  // Foydalanuvchi kirganda agent filtri o'ziga tanlanib qoladi (o'z sotuvlari darhol ko'rinadi)
-  useEffect(()=>{ if(user?.id) setFilterAgent([user.id]); },[user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Foydalanuvchi kirganda agent filtri "o'ziniki"ga tanlanib qoladi — sotuvlar darhol ko'rinadi (Admin2 ga — Adminniki)
+  useEgaFiltri(user,setFilterAgent);
 
   function addSomItem() {
     setSavat(p=>[...p,{id:uid(),Mahsulot_ID:"",Soni:"",Som_Narx:"",Narx:"",valyuta:"som",Check:"TRUE"}]);
@@ -641,8 +642,8 @@ export default function SotuvPage() {
   }
 
   function openAdd() {
-    // Agent — joriy foydalanuvchi (login bo'lgan user) bo'yicha avtomatik tanlanadi
-    setAddMijoz(""); setAddAgent(user?.id || agentlar[0]?.Foydalanuvchi_ID || "");
+    // Agent — joriy foydalanuvchi (login bo'lgan user) bo'yicha avtomatik tanlanadi; Admin2 da — asosiy Admin
+    setAddMijoz(""); setAddAgent(egaId(user) || agentlar[0]?.Foydalanuvchi_ID || "");
     setAddIzoh(""); setAddKurs(defaultKurs);
     setAddSana(sanaToIso(nowStr().sana));
     setSavat([{id:uid(),Mahsulot_ID:"",Soni:"",Som_Narx:"",Narx:"",valyuta:"som",Check:"TRUE"}]);
@@ -782,7 +783,7 @@ export default function SotuvPage() {
     setNewMijozTel("");
     setNewMijozValyuta("So'm");
     // Agent — sotuvdagi tanlangan agent (yo'q bo'lsa joriy foydalanuvchi) oldindan tanlanadi
-    setNewMijozAgent(addAgent || user?.id || "");
+    setNewMijozAgent(addAgent || egaId(user));
     setNewMijozBoshSom("");
     setNewMijozBoshDollar("");
     setNewMijozOpen(true);
@@ -791,7 +792,7 @@ export default function SotuvPage() {
   async function handleAddNewMijoz() {
     const ism=newMijozIsm.trim();
     if(!ism||newMijozSaving) return;
-    const agent = newMijozAgent || addAgent || user?.id || "";
+    const agent = newMijozAgent || addAgent || egaId(user);
     const boshSom = newMijozBoshSom.trim();
     const boshDollar = newMijozBoshDollar.trim();
     setNewMijozSaving(true);

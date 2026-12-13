@@ -35,6 +35,11 @@ export function telegramYubor(text: string, agent?: string): void {
 
 export interface Zaxira { oldSom: number; oldUsd: number; yangiSom: number; yangiUsd: number }
 
+/** Tahrir xabari sarlavhasi. Avvalgi mijozning ismi yozilmaydi (xabar yangi mijozga uzatilishi mumkin) — unga alohida xabar: tolovOlibTashlandiXabari */
+export function tolovTahrirSarlavhasi(mijozAlmashdi: boolean): string {
+  return "✏️ Sotuvga to'lov tahrirlandi" + (mijozAlmashdi ? "\n🔁 Mijoz almashtirildi" : "");
+}
+
 /** To'lov xabari. To'lov S_tolov ga SAQLANGANDAN KEYIN chaqiriladi (await qilish shart emas). */
 export async function tolovXabari(o: {
   sarlavha: string;
@@ -95,6 +100,42 @@ export async function tolovXabari(o: {
     `📌 Izoh: ${o.izoh && o.izoh.trim() ? o.izoh : "null"}`,
   ];
   telegramYubor(qatorlar.join("\n"), agent);
+}
+
+/**
+ * To'lov boshqa mijozga o'tkazildi — AVVALGI mijoz bo'yicha xabar (o'z agentining chatiga): undagi oxirgi xabardagi qoldiq
+ * endi haqiqiy emas, hozirgisi ledgerdan yuboriladi. To'lov S_tolov da almashtirilgandan KEYIN chaqiriladi.
+ * Yangi mijozning nomi yozilmaydi — xabar avvalgi mijozga uzatilishi mumkin.
+ */
+export async function tolovOlibTashlandiXabari(o: {
+  mijozId: string;
+  mijozNomi: string;
+  sana: string;
+  vaqt: string;
+  somVal: number;
+  usdVal: number;
+  /** Bo'sh bo'lsa mijozning agenti olinadi */
+  agent?: string;
+}): Promise<void> {
+  let agent = o.agent || "", qoldiq: string[] = [];
+  try {
+    const d = await mijozLedgerMalumoti(o.mijozId);
+    if (!agent) agent = String(d.mijoz?.Agent || "").trim();
+    const oxirgi = mijozLedger(d).at(-1);
+    qoldiq = [
+      `🔄 Hozirgi qoldiq (so'm): ${nS(oxirgi ? oxirgi.yangiSom : d.boshSom)}`,
+      `🔄 Hozirgi qoldiq ($): ${nU(oxirgi ? oxirgi.yangiUsd : d.boshUsd)}`,
+      `      ↳ ${holatMatni(oxirgi)} holatiga`,
+    ];
+  } catch { /* ledger yuklanmadi — qoldiqsiz yuboriladi */ }
+  telegramYubor([
+    "🔁 To'lov bu mijozdan olib tashlandi", "",
+    sanaQatori(o.sana, o.vaqt),
+    `👤 Mijoz: ${o.mijozNomi || "—"}`,
+    ...(o.somVal > 0 ? [`💵 So'm: ${nS(o.somVal)}`] : []),
+    ...(o.usdVal > 0 ? [`💵 Dollar: ${nU(o.usdVal)}`] : []),
+    ...qoldiq,
+  ].join("\n"), agent);
 }
 
 /** Sotuv tasdiqlanganda yuboriladigan xabar (sotuv shu paytda qarzga qo'shiladi). */

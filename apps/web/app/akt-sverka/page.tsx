@@ -1,6 +1,7 @@
 "use client";
 import { fetchSheets } from "@/lib/sheet-cache";
 import { useAuth } from "@/lib/AuthContext";
+import { adminKabi } from "@/lib/auth";
 import { exportPDF, exportExcel, type ExportSection } from "@/lib/export";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -34,7 +35,7 @@ export default function AktSverkaPage() {
   const router = useRouter();
   const { user } = useAuth();
   // Admin emas (Sotuvchi/Omborchi/...) — faqat o'z mijozlarini ko'radi
-  const isSotuvchi = !!user && user.lavozim !== "Admin";
+  const isSotuvchi = !!user && !adminKabi(user);
 
   const [mijozlar, setMijozlar] = useState<Mijoz[]>([]);
   const [sotuvlar, setSotuvlar] = useState<Sotuv[]>([]);

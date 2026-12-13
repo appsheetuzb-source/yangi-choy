@@ -2,7 +2,7 @@
 import { fetchSheet, fetchSheetWhere, afterWrite, appendSheetRows, removeSheetRows, replaceSheetRows } from "@/lib/sheet-cache";
 import { getCurrentKurs } from "@/lib/kurs";
 import { useAuth } from "@/lib/AuthContext";
-import { gaznaForUser } from "@/lib/auth";
+import { gaznaForUser, adminKabi } from "@/lib/auth";
 import { dokonOmbor, manbaOmbor, omborByAgent, shopWarehouseSet } from "@/lib/ombor-transfer";
 import { useEffect, useState, useRef, useMemo, type CSSProperties } from "react";
 import { birlikOf } from "@/lib/birlik";
@@ -387,7 +387,7 @@ export default function SotuvDetailPage() {
   const { id } = useParams<{id:string}>();
   const router = useRouter();
   const { user } = useAuth();
-  const isAdmin = user?.lavozim === "Admin";
+  const isAdmin = adminKabi(user);
 
   const [sotuv, setSotuv]             = useState<Sotuv|null>(null);
   const [savatSom, setSavatSom]       = useState<SotuvSavatRow[]>([]);

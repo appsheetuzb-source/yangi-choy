@@ -1,6 +1,7 @@
 "use client";
 import { fetchSheets } from "@/lib/sheet-cache";
 import { useAuth } from "@/lib/AuthContext";
+import { adminKabi, egaId } from "@/lib/auth";
 import { usePersistedState } from "@/lib/usePersistedState";
 import { useEffect, useState, useCallback, useMemo } from "react";
 
@@ -29,8 +30,8 @@ function sanaISO(sana: string): string {
 
 export default function FoydaPage() {
   const { user } = useAuth();
-  const uid = user?.id || "";
-  const isAdmin = user?.lavozim === "Admin";
+  const uid = egaId(user);   // Admin2 da — asosiy Admin, qolganlarda — o'zi
+  const isAdmin = adminKabi(user);
   const [sotuvlar, setSotuvlar]       = useState<Sotuv[]>([]);
   const [savatSom, setSavatSom]       = useState<SavatRow[]>([]);
   const [savatDollar, setSavatDollar] = useState<SavatDollarRow[]>([]);

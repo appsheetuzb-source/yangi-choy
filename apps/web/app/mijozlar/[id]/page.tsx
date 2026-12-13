@@ -7,7 +7,7 @@ import LiveClock from "@/components/LiveClock";
 import IzohSelect from "@/components/IzohSelect";
 import { useIzohOptions } from "@/lib/useIzohOptions";
 import { useAuth } from "@/lib/AuthContext";
-import { gaznaForUser } from "@/lib/auth";
+import { gaznaForUser, adminKabi } from "@/lib/auth";
 
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -147,7 +147,7 @@ export default function MijozDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
-  const isAdmin = user?.lavozim === "Admin";
+  const isAdmin = adminKabi(user);
 
   const [mijoz, setMijoz]           = useState<Mijoz | null>(null);
   const [sotuvlar, setSotuvlar]     = useState<Sotuv[]>([]);
@@ -505,8 +505,10 @@ export default function MijozDetailPage() {
     setToggling(p => ({ ...p, [t.Tolov_ID]: true }));
     setTolovlar(prev => prev.map(item => item.Tolov_ID === t.Tolov_ID ? { ...item, Check: val } : item));
     try {
+      // Faqat belgi yoziladi: sahifa eskirgan bo'lsa butun qator bilan boshqa o'zgarishlar (mijoz, summa) qaytib ketardi
       await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "S_tolov", idColumn: "Tolov_ID", idValue: t.Tolov_ID, row: { ...t, Check: val } }) });
+        body: JSON.stringify({ sheet: "S_tolov", idColumn: "Tolov_ID", idValue: t.Tolov_ID, row: { Check: val } }) });
+      afterWrite("S_tolov");
     } finally {
       setToggling(p => ({ ...p, [t.Tolov_ID]: false }));
     }

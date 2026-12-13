@@ -6,17 +6,21 @@ import { usePersistedState } from "@/lib/usePersistedState";
 import FabAdd from "@/components/FabAdd";
 import LiveClock from "@/components/LiveClock";
 import IzohSelect from "@/components/IzohSelect";
+import SearchSelect from "@/components/SearchSelect";
 import { useIzohOptions } from "@/lib/useIzohOptions";
 import { useAuth } from "@/lib/AuthContext";
+import { adminKabi, egaIdlari, tolovMijozlari } from "@/lib/auth";
+import { useEgaFiltri } from "@/lib/useEgaFiltri";
 import { useEffect, useState, useCallback, useRef, useMemo, memo } from "react";
 import { useRouter } from "next/navigation";
-import { tolovXabari } from "@/lib/telegram-xabar";
+import { tolovXabari, tolovTahrirSarlavhasi, tolovOlibTashlandiXabari } from "@/lib/telegram-xabar";
 import { AYIRBOSHLASH, ayirboshlashmi } from "@/lib/mijoz-ledger";
 import { qidiruvMos } from "@/lib/qidiruv";
 
 // Bu sahifadagi (Pul ayirish) forma hisoblari HAR DOIM foydalanuvchining o'ziga
 // biriktirilgan kassalar bilan cheklanadi — Admin ham faqat o'z kassasini ko'radi
 // (boshqa do'kon kassalari ko'rinmaydi). Sotuvchi uchun ham avvalgidek o'z kassasi.
+// Admin2 ga kassa biriktirilmagan bo'lsa server asosiy Adminnikini beradi (lib/sessiya-server.ts).
 function ownGazna<T extends { Gazna_ID: string }>(user: { gaznaIds?: string[] } | null, gaznalar: T[]): T[] {
   const ids = user?.gaznaIds || [];
   return gaznalar.filter(g => ids.includes(g.Gazna_ID));
@@ -24,8 +28,12 @@ function ownGazna<T extends { Gazna_ID: string }>(user: { gaznaIds?: string[] } 
 
 interface Gazna { Gazna_ID: string; Nomi: string; Turi: string; Shakli?: string; }
 
-function GaznaButtons({ turi, shakli, value, onChange, disabled }: {
-  turi: "Som" | "Dollar"; shakli?: string; value: string; onChange: (id: string) => void; disabled?: boolean;
+// joriy — tahrirlanayotgan to'lovning yozilgan kassasi: boshqa foydalanuvchiniki bo'lsa ham ko'rinib turadi. Aks holda pul
+// qaysi kassada ekani bilinmay, bir bosishda tahrirlayotgan odamning o'z kassasiga o'tib ketardi.
+// kerak — tahrirda valyuta almashtirilgan, hisob tanlanmaguncha saqlanmaydi: Adminning o'zida mos kassa bo'lmasa shu
+// valyutadagi barcha kassalar taklif qilinadi (to'lovning o'z sahifasidagidek) — aks holda saqlashning iloji qolmasdi
+function GaznaButtons({ turi, shakli, value, onChange, disabled, joriy, kerak }: {
+  turi: "Som" | "Dollar"; shakli?: string; value: string; onChange: (id: string) => void; disabled?: boolean; joriy?: string; kerak?: boolean;
 }) {
   const { user } = useAuth();
   const [accounts, setAccounts] = useState<Gazna[]>([]);
@@ -36,11 +44,16 @@ function GaznaButtons({ turi, shakli, value, onChange, disabled }: {
       .catch(() => {})
       .finally(() => setFetching(false));
   }, []);
-  const visible = ownGazna(user, accounts);
+  const ozim = ownGazna(user, accounts);
+  const visible = joriy === undefined ? ozim : accounts.filter(g => g.Gazna_ID === joriy || g.Gazna_ID === value || ozim.includes(g));
   const byTuri = turi === "Dollar" ? visible.filter(g => g.Turi === "Dollar") : visible.filter(g => g.Turi !== "Dollar");
   // Admin emas — faqat tanlangan gazna ko'rinadi (o'zgartirib bo'lmaydi)
   const shown = disabled ? byTuri.filter(g => g.Gazna_ID === value) : byTuri;
-  const filtered = shakli ? shown.filter(g => !g.Shakli || g.Shakli === "Barchasi" || g.Shakli.toLowerCase() === shakli.toLowerCase()) : shown;
+  // Tahrirda saqlanadigan kassa (value) turi mos kelmasa ham ko'rinadi — nima yozilishi har doim ekranda
+  const turiMos = (g: Gazna) => !shakli || !g.Shakli || g.Shakli === "Barchasi" || g.Shakli.toLowerCase() === shakli.toLowerCase();
+  const valyutada = (g: Gazna) => (g.Turi === "Dollar") === (turi === "Dollar");
+  const filtered = kerak && !disabled && !ozim.some(g => valyutada(g) && turiMos(g)) ? accounts.filter(valyutada)
+    : shown.filter(g => turiMos(g) || (joriy !== undefined && g.Gazna_ID === value));
   const color = turi === "Dollar" ? "#2563eb" : "var(--primary)";
   const bg    = turi === "Dollar" ? "#eff6ff"  : "#f0fdf4";
   if (fetching) return <span style={{ fontSize: 13, color: "var(--text-3)" }}>Yuklanmoqda...</span>;
@@ -171,49 +184,6 @@ function MultiSelect({ items, value, onChange, placeholder, fullWidth }: {
                 </div>
               );
             })}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SearchSelect({ items, value, onChange, placeholder }: {
-  items:{id:string;label:string}[]; value:string; onChange:(id:string)=>void; placeholder?:string;
-}) {
-  const [q,setQ] = useState(""); const [open,setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
-  const selected = items.find(i => i.id === value);
-  useEffect(() => {
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", h); return () => document.removeEventListener("mousedown", h);
-  }, []);
-  const list = items.filter(i => i.label.toLowerCase().includes(q.toLowerCase())).slice(0, 60);
-  return (
-    <div ref={ref} style={{ position: "relative" }}>
-      <div onClick={() => { setOpen(o => !o); setQ(""); }}
-        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 14px", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: "var(--radius)", cursor: "pointer", fontSize: 14, color: selected ? "var(--text)" : "var(--text-3)" }}>
-        <span>{selected ? selected.label : placeholder || "Tanlang..."}</span>
-        <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" style={{ color: "var(--text-3)", transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" }}>
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/>
-        </svg>
-      </div>
-      {open && (
-        <div style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0, zIndex: 300, background: "var(--white)", border: "1px solid var(--border)", borderRadius: "var(--radius)", boxShadow: "var(--shadow)", overflow: "hidden" }}>
-          <div style={{ padding: "8px", borderBottom: "1px solid var(--border)" }}>
-            <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Qidirish..."
-              style={{ width: "100%", padding: "7px 10px", border: "1px solid var(--border)", borderRadius: 8, fontSize: 13, outline: "none" }}/>
-          </div>
-          <div style={{ maxHeight: 220, overflowY: "auto", overscrollBehavior: "contain" }} onTouchMove={e => e.stopPropagation()}>
-            {list.length === 0
-              ? <div style={{ padding: "12px 14px", fontSize: 13, color: "var(--text-3)" }}>Topilmadi</div>
-              : list.map(i => (
-                <div key={i.id} onClick={() => { onChange(i.id); setOpen(false); setQ(""); }}
-                  style={{ padding: "10px 14px", fontSize: 13, cursor: "pointer", fontWeight: i.id === value ? 700 : 400, background: i.id === value ? "var(--bg)" : "transparent", color: i.id === value ? "var(--primary)" : "var(--text)" }}
-                  onMouseEnter={e => (e.currentTarget.style.background = "var(--bg)")}
-                  onMouseLeave={e => (e.currentTarget.style.background = i.id === value ? "var(--bg)" : "transparent")}>
-                  {i.label}
-                </div>
-              ))}
           </div>
         </div>
       )}
@@ -364,8 +334,8 @@ export default function SotuvTolovPage() {
   const router = useRouter();
   const { user } = useAuth();
   // Admin emas (Sotuvchi/Omborchi/...) — faqat o'z agentiga tegishli ma'lumotni ko'radi
-  const isSotuvchi = !!user && user.lavozim !== "Admin";
-  const isAdmin = user?.lavozim === "Admin";
+  const isSotuvchi = !!user && !adminKabi(user);
+  const isAdmin = adminKabi(user);
   const [tolovlar, setTolovlar]       = useState<STolov[]>([]);
   const [mijozlar, setMijozlar]       = useState<Mijoz[]>([]);
   const [balansMap, setBalansMap]     = useState<Record<string,MijozBalans>>({});
@@ -392,6 +362,7 @@ export default function SotuvTolovPage() {
   const [deleting, setDeleting]         = useState(false);
   const [editTarget, setEditTarget]     = useState<STolov|null>(null);
   const [editSaving, setEditSaving]     = useState(false);
+  const [editMijoz, setEditMijoz]       = useState("");
   const [editSumma, setEditSumma]       = useState("");
   const [editDollar, setEditDollar]     = useState("");
   const [editKurs, setEditKurs]         = useState("");
@@ -419,6 +390,7 @@ export default function SotuvTolovPage() {
   const [editSotuvId, setEditSotuvId] = useState("");
   const [editGazna, setEditGazna]           = useState("");
   const [editGaznaDollar, setEditGaznaDollar] = useState("");
+  const avtoHisob = useRef({ som: "", dollar: "" });   // tahrirda tur bosilganda avtomatik qo'yilgan hisob (selectEditTuri)
   const [gaznalar, setGaznalar]       = useState<Gazna[]>([]);
   const izohOpts = useIzohOptions("S_tolov");
 
@@ -473,8 +445,8 @@ export default function SotuvTolovPage() {
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
-  // Foydalanuvchi kirganda agent filtri o'ziga tanlanib qoladi (o'z to'lovlari darhol ko'rinadi)
-  useEffect(() => { if (user?.id) setFilterAgent([user.id]); }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Foydalanuvchi kirganda agent filtri "o'ziniki"ga tanlanib qoladi — to'lovlar darhol ko'rinadi (Admin2 ga — Adminniki)
+  useEgaFiltri(user, setFilterAgent);
 
   useEffect(() => {
     fetchSheet("Gazna")
@@ -488,8 +460,9 @@ export default function SotuvTolovPage() {
   const toggleAkt = useCallback(async (t: STolov) => {
     setTogglingId(t.Tolov_ID);
     const newVal = (t.Check === "True" || t.Check === "true") ? "False" : "True";
+    // Faqat belgi yoziladi: ekran eskirgan bo'lsa butun qator bilan boshqa o'zgarishlar (mijoz, summa) qaytib ketardi
     await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sheet: "S_tolov", idColumn: "Tolov_ID", idValue: t.Tolov_ID, row: { ...t, Check: newVal } }) });
+      body: JSON.stringify({ sheet: "S_tolov", idColumn: "Tolov_ID", idValue: t.Tolov_ID, row: { Check: newVal } }) });
     afterWrite("S_tolov");
     setTolovlar(p => p.map(r => r.Tolov_ID === t.Tolov_ID ? { ...r, Check: newVal } : r));
     setTogglingId(null);
@@ -507,9 +480,51 @@ export default function SotuvTolovPage() {
     setAddGazna(""); setAddGaznaDollar(""); // eski tanlovni tozalab, yangi turiga mosini avtomatik tanlaymiz
     if (gaznalar.length) autoSelectGazna(turi, ownGazna(user, gaznalar), setAddGazna, setAddGaznaDollar);
   }
+  // Tahrirda to'lov turi bosilganda pul jimgina boshqa kassaga o'tib ketmasin. Tartib: yozilgan yoki qo'lda tanlangan kassa turga
+  // mos bo'lsa — qoladi; oldingi bosishda avtomatik qo'yilgan bo'lsa — to'lov asli turgan kassaga qaytiladi (tur adashib
+  // bosilib, qaytarilganda); u ham mos kelmasa — yangi to'lovdagidek o'z kassasi
   function selectEditTuri(turi: string) {
     setEditTuri(turi);
-    if (gaznalar.length) autoSelectGazna(turi, ownGazna(user, gaznalar), setEditGazna, setEditGaznaDollar);
+    if (!editTarget || gaznalar.length === 0) return;
+    const asliTuri = turi === (editTarget.Turi || "Naqd");
+    // Ro'yxatda topilmagan kassa (o'chirilgan yoki hozirgina qo'shilgan) almashtirilmaydi
+    const mos = (id: string) => {
+      const g = gaznalar.find(x => x.Gazna_ID === id);
+      return !!id && (!g || !g.Shakli || g.Shakli === "Barchasi" || g.Shakli.toLowerCase() === turi.toLowerCase());
+    };
+    const avto = { som: "", dollar: "" };
+    autoSelectGazna(turi, ownGazna(user, gaznalar), id => { avto.som = id; }, id => { avto.dollar = id; });
+    const tanla = (k: "som" | "dollar", joriy: string, asli: string) => {
+      if (mos(joriy) && joriy !== avtoHisob.current[k]) return joriy;
+      avtoHisob.current[k] = "";
+      if (asli && (asliTuri || mos(asli))) return asli;
+      avtoHisob.current[k] = mos(joriy) ? joriy : avto[k];
+      return avtoHisob.current[k] || joriy;
+    };
+    // Boshqa valyutaning bo'sh hisobiga tegilmaydi — pul faqat tanlangan valyuta hisobiga yoziladi
+    if (editValyuta === "Som" || editGazna) setEditGazna(tanla("som", editGazna, editTarget.Gazna_ID || ""));
+    if (editValyuta === "Dollar" || editGaznaDollar) setEditGaznaDollar(tanla("dollar", editGaznaDollar, editTarget.Gazna_dollar_ID || ""));
+  }
+  // Valyuta almashsa pul yangi valyuta hisobiga yoziladi (so'm — Gazna_ID, dollar — Gazna_dollar_ID). Sotuvchi hisobni o'zi tanlay
+  // olmaydi — bo'sh bo'lsa biriktirilgani qo'yiladi. Adminga avtomatik qo'yilmaydi: boshqa agentning puli jimgina uning
+  // kassasiga o'tib ketardi — o'zi tanlaydi (editHisobYoq)
+  function selectEditValyuta(v: "Som" | "Dollar") {
+    setEditValyuta(v);
+    if (isAdmin || (v === "Som" ? editGazna : editGaznaDollar)) return;
+    const ozim = ownGazna(user, gaznalar).filter(g => (g.Turi === "Dollar") === (v === "Dollar"));
+    const hisob = ozim.find(g => !g.Shakli || g.Shakli === "Barchasi" || g.Shakli === editTuri) || ozim[0];
+    if (hisob) (v === "Som" ? setEditGazna : setEditGaznaDollar)(hisob.Gazna_ID);
+  }
+  // Valyuta almashtirilib, yangi valyuta hisobi tanlanmagan bo'lsa saqlanmaydi: pul eski kassadan chiqib, hech qaysi kassaga tushmasdi
+  const editValyutaAlmashdi = !!editTarget && (editTarget.Valyuta === "Dollar" ? "Dollar" : "Som") !== editValyuta;
+  const editHisobYoq = editValyutaAlmashdi && !(editValyuta === "Som" ? editGazna : editGaznaDollar);
+  // Mijoz almashtirilsa eski mijozning sotuviga bog'lanish olib tashlanadi; asl mijozga qaytilsa yoki bog'langan sotuvning o'zi
+  // shu mijozga o'tkazilgan bo'lsa — qoladi. Tanlab turilgan mijoz qayta bosilsa hech narsa o'zgarmaydi
+  function editMijozTanla(id: string) {
+    if (!editTarget || id === editMijoz) return;
+    const sotuvEgasi = editTarget.Sotuv_ID ? sotuvlar.find(s => s.Sotuv_ID === editTarget.Sotuv_ID)?.Mijoz_ID : "";
+    setEditMijoz(id);
+    setEditSotuvId(id === editTarget.Mijoz_ID || id === sotuvEgasi ? editTarget.Sotuv_ID || "" : "");
   }
 
   async function openAdd() {
@@ -616,6 +631,7 @@ export default function SotuvTolovPage() {
 
   const openEdit = useCallback((t: STolov) => {
     setEditTarget(t);
+    setEditMijoz(t.Mijoz_ID || "");
     setEditSana(sanaToIso(t.Sana));
     setEditVaqt(t.Vaqt || "");
     setEditSotuvId(t.Sotuv_ID || "");
@@ -627,6 +643,7 @@ export default function SotuvTolovPage() {
     setEditIzohV(t.Izoh || "");
     setEditGazna(t.Gazna_ID || "");
     setEditGaznaDollar(t.Gazna_dollar_ID || "");
+    avtoHisob.current = { som: "", dollar: "" };
     setGaznalar(gz => {
       if (gz.length === 0) {
         fetchSheet("Gazna")
@@ -643,7 +660,7 @@ export default function SotuvTolovPage() {
   const handleSotuvClick = useCallback((id: string) => router.push(`/sotuv/${id}`), [router]);
 
   async function handleEditSave() {
-    if (!editTarget) return;
+    if (!editTarget || editHisobYoq) return;
     if (num(editKurs) < 11000) return;
     setEditSaving(true);
     const somVal = num(editSumma), usdVal = num(editDollar), kurs = num(editKurs);
@@ -651,45 +668,71 @@ export default function SotuvTolovPage() {
     const summa       = isSom ? String(somVal + usdVal * kurs) : "";
     const summaDollar = !isSom ? String(usdVal + (kurs > 0 ? somVal / kurs : 0)) : "";
     const _sp = editSana ? isoToParts(editSana) : { sana: editTarget.Sana, oy: editTarget.Oy, yil: editTarget.Yil };
+    const eskiMijoz = editTarget.Mijoz_ID;
+    const mijozId = editMijoz || eskiMijoz;
+    const mijozAlmashdi = mijozId !== eskiMijoz;
     try {
-      // Bazaga yoziladigan qator — saqlansa ro'yxatda ham darhol aynan shu ko'rinadi (pastda)
-      const yangiRow: STolov = { ...editTarget, Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy, Sotuv_ID: editSotuvId, Valyuta: isSom ? "So'm" : "Dollar", Turi: editTuri,
+      // Bazaga FAQAT oynadagi maydonlar yoziladi, mijoz va sotuv esa almashgan bo'lsagina: ekran ochiq turganda boshqa
+      // foydalanuvchi shu to'lovning mijozini yoki akt belgisini o'zgartirgan bo'lsa, eskisi bilan bosib ketilmaydi
+      const ozgarish: Partial<STolov> = {
+        // Akt sverka belgisi avvalgi mijoz bilan solishtirilgani — yangi mijozda boshidan (yangi to'lovdagidek)
+        ...(mijozAlmashdi ? { Mijoz_ID: mijozId, Check: "False" } : {}),
+        ...(editSotuvId !== (editTarget.Sotuv_ID || "") ? { Sotuv_ID: editSotuvId } : {}),
+        Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy, Valyuta: isSom ? "So'm" : "Dollar", Turi: editTuri,
         Som: String(somVal), Dollar: String(usdVal),
         Summa: summa, Summa_dollar: summaDollar,
         Dollar_Kursi: editKurs, Izoh: editIzohV,
         Gazna_ID: editGazna, Gazna_dollar_ID: editGaznaDollar,
         Vaqt: editVaqt || editTarget.Vaqt,
       };
+      // Saqlangach ro'yxatda darhol aynan shu ko'rinadi (pastda)
+      const yangiRow: STolov = { ...editTarget, ...ozgarish };
       const putRes = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "S_tolov", idColumn: "Tolov_ID", idValue: editTarget.Tolov_ID, row: yangiRow }) });
+        body: JSON.stringify({ sheet: "S_tolov", idColumn: "Tolov_ID", idValue: editTarget.Tolov_ID, row: ozgarish }) });
+      // Saqlanmasa — oyna ochiq qoladi, qoldiqlarga va Telegram'ga tegilmaydi
+      if (!putRes.ok) { const je = await putRes.json().catch(() => ({})); throw new Error(je.error || "Server bilan bog'lanishda xatolik"); }
       localStorage.setItem("dollar_kurs", editKurs);
 
       // Telegram — sotuvga to'lov TAHRIRLANDI. Qoldiqlar saqlangandan keyin ledgerdan (yangi sana/vaqt
       // bo'yicha to'g'ri joyda); avval eski sana yuborilardi va "Qoldiq" faqat bitta valyutadan ayirilardi.
-      if (putRes.ok) void tolovXabari({
-        sarlavha: "✏️ Sotuvga to'lov tahrirlandi",
-        mijozId: editTarget.Mijoz_ID, mijozNomi: mijozNameMap[editTarget.Mijoz_ID] || "", tolovId: editTarget.Tolov_ID,
+      const agenti = (id: string) => mijozlar.find(m => String(m.Mijoz_ID || "").trim() === String(id).trim())?.Agent || "";
+      void tolovXabari({
+        sarlavha: tolovTahrirSarlavhasi(mijozAlmashdi),
+        mijozId, mijozNomi: mijozNameMap[mijozId] || "", tolovId: editTarget.Tolov_ID,
         sana: _sp.sana, vaqt: editVaqt || editTarget.Vaqt,
         somVal, usdVal, summa, summaDollar, izoh: editIzohV,
-        agent: mijozlar.find(m => String(m.Mijoz_ID || "").trim() === String(editTarget.Mijoz_ID).trim())?.Agent || "",
+        agent: agenti(mijozId),
+      });
+      // Avvalgi mijozning chatidagi oxirgi qoldiq endi noto'g'ri — unga ham hozirgisi yuboriladi (o'z agentining chatiga)
+      if (mijozAlmashdi && mijozNameMap[eskiMijoz]) void tolovOlibTashlandiXabari({
+        mijozId: eskiMijoz, mijozNomi: mijozNameMap[eskiMijoz], sana: editTarget.Sana, vaqt: editTarget.Vaqt,
+        somVal: num(editTarget.Som), usdVal: num(editTarget.Dollar), agent: agenti(eskiMijoz),
       });
 
-      const qoldiE = balansMap[editTarget.Mijoz_ID];
-      if (qoldiE) {
+      // Eski to'lov eski mijozga qaytariladi, yangisi yangi mijozdan ayiriladi (mijoz almashmagan bo'lsa — bitta yozuv)
+      const eskiSom = num(editTarget.Som), eskiUsd = num(editTarget.Dollar);
+      const balansFarqi = mijozAlmashdi
+        ? [{ id: eskiMijoz, som: eskiSom, usd: eskiUsd }, { id: mijozId, som: -somVal, usd: -usdVal }]
+        : [{ id: mijozId, som: eskiSom - somVal, usd: eskiUsd - usdVal }];
+      for (const f of balansFarqi) {
+        const q = balansMap[f.id];
+        if (!q) continue;
         try {
           await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sheet: "MijozBalans", idColumn: "Mijoz_ID", idValue: editTarget.Mijoz_ID,
-              row: { Qoldi_som: String(num(qoldiE.Qoldi_som) + num(editTarget.Som) - somVal), Qoldi_dollar: String(num(qoldiE.Qoldi_dollar) + num(editTarget.Dollar) - usdVal) } }) });
+            body: JSON.stringify({ sheet: "MijozBalans", idColumn: "Mijoz_ID", idValue: f.id,
+              row: { Qoldi_som: String(num(q.Qoldi_som) + f.som), Qoldi_dollar: String(num(q.Qoldi_dollar) + f.usd) } }) });
         } catch {}
       }
       afterWrite("S_tolov");
       afterWrite("MijozBalans");
-      // Jim yangilash kelguncha eski qator qolsa, shu oraliqda Akt sverka (butun qatorni yozadi) yoki
-      // qayta tahrir tahrirni bazada eskisiga qaytarib yuborardi — saqlangan qator darhol qo'yiladi
-      if (putRes.ok) setTolovlar(p => p.map(r => r.Tolov_ID === yangiRow.Tolov_ID ? yangiRow : r));
+      // Jim yangilash kelguncha eski qator qolsa, shu oraliqdagi qayta tahrir eski qiymatlardan boshlanardi —
+      // saqlangan qator darhol qo'yiladi
+      setTolovlar(p => p.map(r => r.Tolov_ID === yangiRow.Tolov_ID ? yangiRow : r));
       setEditTarget(null);
       // Bazadan jim yangilanadi — ro'yxat ekrandan olinmaydi, skroll joyi saqlashdan oldingidek qoladi
       setTimeout(() => loadData(true), 800);
+    } catch (e) {
+      alert("O'zgarish saqlanmadi: " + (e instanceof Error ? e.message : "noma'lum") + ".\nInternet aloqasini tekshirib, qayta urinib ko'ring.");
     } finally { setEditSaving(false); }
   }
 
@@ -701,22 +744,25 @@ export default function SotuvTolovPage() {
     return list.map(m => ({ id: m.Mijoz_ID, label: m.Ism }));
   }, [mijozlar, isSotuvchi, user]);
   // Pul ayirish FORMASI uchun — HAR DOIM faqat o'ziga tegishli mijozlar (Admin ham
-  // faqat o'z klientini ko'radi, boshqa agentlarning mijozlari formada chiqmaydi)
+  // faqat o'z klientini ko'radi, boshqa agentlarning mijozlari formada chiqmaydi; Admin2 — Admin klientlarini)
   const formMItems = useMemo(() => {
-    const list = user?.id ? mijozlar.filter(m => (m.Agent||"").trim() === user.id) : [];
+    const ega = new Set(egaIdlari(user));
+    const list = mijozlar.filter(m => ega.has((m.Agent||"").trim()));
     return list.map(m => ({ id: m.Mijoz_ID, label: m.Ism }));
   }, [mijozlar, user]);
+  // Tahrirlash oynasi uchun: to'lov agentining mijozlari + to'lovning joriy mijozi (lib/auth.ts)
+  const editMItems = useMemo(() => tolovMijozlari(user, mijozlar, editTarget).map(m => ({ id: m.Mijoz_ID, label: m.Ism })), [user, mijozlar, editTarget]);
   // Admin uchun agent filtri variantlari
   const aItems = useMemo(() => Object.entries(agentMap).map(([id, label]) => ({ id, label })).filter(a => a.id && a.label), [agentMap]);
 
   function num2(v: string|number|undefined) { return parseFloat(String(v||"0").replace(/\s/g,"").replace(",",".")) || 0; }
   const editSotuvItems = useMemo(() => {
     if (!editTarget) return [];
-    return sotuvlar.filter(s => s.Mijoz_ID === editTarget.Mijoz_ID).map(s => ({
+    return sotuvlar.filter(s => s.Mijoz_ID === editMijoz).map(s => ({
       id: s.Sotuv_ID,
       label: `#${s.Sotuv_Raqami} — ${s.Sana}${num2(s.Balans)>0 ? " | "+num2(s.Balans).toLocaleString("ru-RU")+" so'm" : ""}${num2(s.Balans_dollar)>0 ? " | $"+num2(s.Balans_dollar).toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2}) : ""}`,
     }));
-  }, [editTarget, sotuvlar]);
+  }, [editTarget, editMijoz, sotuvlar]);
 
   const mijozNameMap  = useMemo(() => Object.fromEntries(mijozlar.map(m => [m.Mijoz_ID, m.Ism])), [mijozlar]);
   const sotuvRaqamMap = useMemo(() => Object.fromEntries(sotuvlar.map(s => [s.Sotuv_ID, s.Sotuv_Raqami])), [sotuvlar]);
@@ -970,6 +1016,10 @@ export default function SotuvTolovPage() {
               </button>
             </div>
             <div style={{ padding: "20px", display: "flex", flexDirection: "column", gap: 14, overflowY: "auto", flex: isMobile ? undefined : 1, ...modalCenter }}>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", display: "block", marginBottom: 6 }}>Mijoz *</label>
+                <SearchSelect items={editMItems} value={editMijoz} onChange={editMijozTanla} placeholder="Mijoz tanlang..."/>
+              </div>
               {/* Sotuv bog'lash */}
               {editSotuvItems.length > 0 && (
                 <div>
@@ -984,7 +1034,7 @@ export default function SotuvTolovPage() {
                 <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", display: "block", marginBottom: 8 }}>Valyuta</label>
                 <div style={{ display: "flex", borderRadius: "var(--radius)", overflow: "hidden", border: "1.5px solid var(--border)" }}>
                   {(["Som","Dollar"] as const).map(v => (
-                    <button key={v} onClick={() => setEditValyuta(v)}
+                    <button key={v} onClick={() => selectEditValyuta(v)}
                       style={{ flex: 1, padding: "10px", fontSize: 13, fontWeight: 700, border: "none", cursor: "pointer", background: editValyuta === v ? (v === "Som" ? "var(--primary)" : "#2563eb") : "var(--white)", color: editValyuta === v ? "#fff" : "var(--text-3)", borderRight: v === "Som" ? "1.5px solid var(--border)" : "none" }}>
                       {v === "Som" ? "So'm" : "Dollar"}
                     </button>
@@ -1035,7 +1085,8 @@ export default function SotuvTolovPage() {
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", display: "block", marginBottom: 8 }}>Hisob (So&apos;m)</label>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <GaznaButtons turi="Som" shakli={editTuri} value={editGazna} onChange={setEditGazna} disabled={!isAdmin} />
+                  <GaznaButtons turi="Som" shakli={editTuri} value={editGazna} disabled={!isAdmin} joriy={editTarget.Gazna_ID || ""} kerak={editValyutaAlmashdi}
+                    onChange={id => { avtoHisob.current.som = ""; setEditGazna(id); }} />
                 </div>
               </div>
               )}
@@ -1043,9 +1094,15 @@ export default function SotuvTolovPage() {
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600, color: "#2563eb", display: "block", marginBottom: 8 }}>Hisob (Dollar)</label>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <GaznaButtons turi="Dollar" shakli={editTuri} value={editGaznaDollar} onChange={setEditGaznaDollar} disabled={!isAdmin} />
+                  <GaznaButtons turi="Dollar" shakli={editTuri} value={editGaznaDollar} disabled={!isAdmin} joriy={editTarget.Gazna_dollar_ID || ""} kerak={editValyutaAlmashdi}
+                    onChange={id => { avtoHisob.current.dollar = ""; setEditGaznaDollar(id); }} />
                 </div>
               </div>
+              )}
+              {editHisobYoq && (
+                <p style={{ fontSize: 11, fontWeight: 600, color: "#ef4444", marginTop: -8 }}>
+                  {isAdmin ? "Hisob tanlang" : "Sizga bu valyutada hisob biriktirilmagan — Adminga murojaat qiling"}
+                </p>
               )}
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-2)", display: "block", marginBottom: 6 }}>Izoh</label>
@@ -1055,7 +1112,7 @@ export default function SotuvTolovPage() {
             </div>
             <div style={{ display: "flex", gap: 10, padding: "16px 20px", borderTop: "1px solid var(--border)", paddingBottom: isMobile ? "max(16px, env(safe-area-inset-bottom))" : 16, ...modalCenter, boxSizing: "border-box" }}>
               <button className="btn btn--outline" style={{ flex: 1 }} onClick={() => setEditTarget(null)}>Bekor</button>
-              <button className="btn btn--primary" style={{ flex: 2 }} onClick={handleEditSave} disabled={editSaving || num(editKurs) < 11000}>
+              <button className="btn btn--primary" style={{ flex: 2 }} onClick={handleEditSave} disabled={editSaving || num(editKurs) < 11000 || editHisobYoq}>
                 {editSaving && <span className="spinner"/>} Saqlash
               </button>
             </div>

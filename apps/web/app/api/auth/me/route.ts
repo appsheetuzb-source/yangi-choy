@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessiyaOchir, sessiyaCookie, sessiyaYarat, parolIzi } from "@/lib/sessiya";
-import { sessiyaFoydalanuvchisi, ochiqKorinish, chiqishMatni } from "@/lib/sessiya-server";
+import { sessiyaFoydalanuvchisi, sessiyaKorinishi, chiqishMatni } from "@/lib/sessiya-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     res.cookies.set(sessiyaOchir());
     return res;
   }
-  const res = NextResponse.json({ user: ochiqKorinish(s.u) }, { headers: { "Cache-Control": "no-store" } });
+  const res = NextResponse.json({ user: await sessiyaKorinishi(s.u, s.royxat) }, { headers: { "Cache-Control": "no-store" } });
   // Sirpanuvchi muddat: ilova har ochilganda sessiya yana 30 kunga uzayadi — faol foydalanuvchi chiqarib yuborilmaydi
   const id = String(s.u.Foydalanuvchi_ID ?? "").trim();
   res.cookies.set(sessiyaCookie(sessiyaYarat(id, parolIzi(id, s.u.Parol))));

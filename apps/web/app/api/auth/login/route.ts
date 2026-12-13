@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessiyaYarat, sessiyaCookie, parolIzi, tengmi } from "@/lib/sessiya";
 import {
-  foydalanuvchilar, ochiqKorinish, loginKalitlari, loginBloklanganmi, loginXato, loginMuvaffaq,
+  foydalanuvchilar, sessiyaKorinishi, loginKalitlari, loginBloklanganmi, loginXato, loginMuvaffaq,
 } from "@/lib/sessiya-server";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   }
 
   loginMuvaffaq(kalitlar);
-  const res = json({ user: ochiqKorinish(topildi, login) });
+  const res = json({ user: await sessiyaKorinishi(topildi, royxat, login) });
   const id = tr(topildi.Foydalanuvchi_ID);
   res.cookies.set(sessiyaCookie(sessiyaYarat(id, parolIzi(id, topildi.Parol))));
   return res;

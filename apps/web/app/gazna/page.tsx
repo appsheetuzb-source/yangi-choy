@@ -3,6 +3,7 @@ import { fetchSheet, afterWrite } from "@/lib/sheet-cache";
 import { useScrollLock } from "@/lib/use-scroll-lock";
 import FabAdd from "@/components/FabAdd";
 import { useAuth } from "@/lib/AuthContext";
+import { adminKabi } from "@/lib/auth";
 import { useEffect, useState, useCallback } from "react";
 import { usePersistedState } from "@/lib/usePersistedState";
 import { useRouter } from "next/navigation";
@@ -145,7 +146,7 @@ export default function GaznaPage() {
       setUserGaznaId(myGaznaIds.join(","));
       const allGaznalar = ((gR.data as Gazna[]) || []).filter(g => g.Gazna_ID);
       // Admin barcha gaznalarni, boshqalar faqat o'ziga biriktirilganlarini (Gazna_ID) ko'radi
-      const visibleGaznalar = user?.lavozim === "Admin"
+      const visibleGaznalar = adminKabi(user)
         ? allGaznalar
         : allGaznalar.filter(g => myGaznaIds.includes(g.Gazna_ID));
       setGaznalar(visibleGaznalar);
