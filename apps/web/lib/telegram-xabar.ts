@@ -62,13 +62,19 @@ export async function tolovXabari(o: {
   let old = o.zaxira ? { som: o.zaxira.oldSom, usd: o.zaxira.oldUsd } : null;
   let yangi = o.zaxira ? { som: o.zaxira.yangiSom, usd: o.zaxira.yangiUsd } : null;
   let sana = o.sana, vaqt = o.vaqt, holat = "", agent = o.agent || "";
-  let { somVal, usdVal, summa, summaDollar, izoh } = o;
+  let { somVal, usdVal, summa, summaDollar, izoh, mijozNomi } = o;
   let keyin: null | { som: number; usd: number; holat: string } = null;
   try {
-    const d = await mijozLedgerMalumoti(o.mijozId);
+    let d = await mijozLedgerMalumoti(o.mijozId);
+    const tolovi = () => d.tolovlar.find(x => String(x.Tolov_ID || "").trim() === o.tolovId);
+    if (!tolovi()) {
+      // Ekran ochiq turganda boshqa foydalanuvchi to'lovni boshqa mijozga o'tkazgan — xabar ham o'sha mijoz bo'yicha, uning agentiga
+      const egasi = String((await savatOqi("S_tolov", "Tolov_ID", o.tolovId))?.[0]?.Mijoz_ID || "").trim();
+      if (egasi && egasi !== o.mijozId) { d = await mijozLedgerMalumoti(egasi); agent = ""; mijozNomi = String(d.mijoz?.Ism || "").trim(); }
+    }
     if (!agent) agent = String(d.mijoz?.Agent || "").trim();
     // To'lovning o'zi ham bazadagidek: eskirgan ekrandan faqat izohi yoki mijozi tuzatilsa, boshqa foydalanuvchi to'g'rilagan summa qoladi
-    const t = d.tolovlar.find(x => String(x.Tolov_ID || "").trim() === o.tolovId);
+    const t = tolovi();
     if (t) { somVal = num(t.Som); usdVal = num(t.Dollar); summa = t.Summa || ""; summaDollar = t.Summa_dollar || ""; izoh = t.Izoh || ""; }
     const nq = ledgerNuqta(mijozLedger(d), "tolov", o.tolovId);
     if (nq) {
@@ -83,7 +89,7 @@ export async function tolovXabari(o: {
   const qatorlar = [
     o.sarlavha, "",
     sanaQatori(sana, vaqt),
-    `👤 Mijoz: ${o.mijozNomi || "—"}`,
+    `👤 Mijoz: ${mijozNomi || "—"}`,
     ...(old ? [
       `📅 Ostatka(So'm): ${nS(old.som)}`,
       `📅 Ostatka(Dollar): ${nU(old.usd)}`,

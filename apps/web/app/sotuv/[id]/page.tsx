@@ -10,7 +10,7 @@ import { blokdagiDona, blokMosla, blokYukla, blokSaqla, blokTahrir, blokMatn, so
 import { somSumma, usdSumma } from "@/lib/summa";
 import { matnEni } from "@/lib/matn-eni";
 import { qidiruvMos } from "@/lib/qidiruv";
-import { belgiYoz } from "@/lib/belgi";
+import { belgiYoz, ozgarganlar } from "@/lib/belgi";
 import { eskirganlari, savatAlmashtir, savatOqi } from "@/lib/savat-yoz";
 import { mijozEskiQarz, balansSnapshot } from "@/lib/mijoz-balans";
 import { mijozLedger, mijozLedgerMalumoti, ledgerNuqta, holatMatni } from "@/lib/mijoz-ledger";
@@ -468,7 +468,7 @@ export default function SotuvDetailPage() {
   // Ommaviy (bulk) tahrirlash — narx/soni
   const [bulkMode, setBulkMode]   = useState(false);
   const [bulkSel, setBulkSel]     = useState<Set<string>>(new Set());
-  const [bulkEdits, setBulkEdits] = useState<Record<string,{Soni:string;Narx:string;Mahsulot?:string}>>({});
+  const [bulkEdits, setBulkEdits] = useState<Record<string,{Soni:string;Narx:string;Mahsulot?:string;asl?:SotuvSavatRow|SotuvSavatDollarRow}>>({});
   const [bulkSaving, setBulkSaving] = useState(false);
 
   // Delete confirms
@@ -571,6 +571,8 @@ export default function SotuvDetailPage() {
       fetchSheetWhere("S_tolov", "Sotuv_ID", id),
       fetchSheet("Gazna"),
     ]).then(([sR,ssR,sdR,fR,mzR,mhR,stR,gzR])=>{
+      // Jim yangilashda baza javob bermasa (xato yoki bo'sh headers) — sotuv ekranda turganicha qoladi, "topilmadi" bo'lib ketmaydi
+      if(jim&&[sR,ssR,sdR,fR,mzR,mhR].some(r=>(r as {error?:string}).error||!Array.isArray(r.data)||!r.headers?.length)) return;
       const s=(sR.data as Sotuv[])[0]||null;
       setSotuv(s);
       setSavatSom(ssR.data as SotuvSavatRow[]);
@@ -873,7 +875,8 @@ export default function SotuvDetailPage() {
         Soni:editSomSoni,Blok:somBlok,Som_Narx:editSomNarx,Kurs:somKurs,
         Summa_som:String(newSumma),
         Som_tan_narx:String(Math.round(somTan)),Foyda:String(Math.round(somFoyda)),Foyda_summasi_som:String(Math.round(num(editSomSoni)*somFoyda)),
-        Ombor_ID:ombSrc(sotuv.Agent,mMap[editSomMahsulot||editSomRow.Mahsulot_ID]?.Ombor_ID||editSomRow.Ombor_ID||""),Ombor_2:ombDest(sotuv.Mijoz_ID),Izoh:editSomIzoh,Mijoz_ID:sotuv.Mijoz_ID,
+        Ombor_ID:ombSrc(sotuv.Agent,mMap[editSomMahsulot||editSomRow.Mahsulot_ID]?.Ombor_ID||editSomRow.Ombor_ID||""),Ombor_2:ombDest(sotuv.Mijoz_ID),Mijoz_ID:sotuv.Mijoz_ID,
+        ...(ozgarganlar(editSomRow,{Izoh:editSomIzoh}) as Record<string,string>),   // izohga tegilmagan bo'lsa yozilmaydi — boshqa odam qo'shgani o'chib ketmaydi
       };
       if(!await qatorSaqla("Sotuv_Savat",editSomRow,newRow)) return;
       setSavatSom(p=>p.map(r=>r.Savat_ID===editSomRow.Savat_ID
@@ -904,7 +907,8 @@ export default function SotuvDetailPage() {
         Soni:editDollarSoni,Blok:usdBlok,Narx:editDollarNarx,Kurs:usdKurs,
         Summa:String(newSumma),
         Tan_narx:usdTan.toFixed(2),Foyda:usdFoyda.toFixed(2),Foyda_summasi_som:(usdFoyda*num(editDollarSoni)).toFixed(2),
-        Ombor_ID:ombSrc(sotuv.Agent,mMap[editDollarMahsulot||editDollarRow.Mahsulot_ID]?.Ombor_ID||editDollarRow.Ombor_ID||""),Ombor_2:ombDest(sotuv.Mijoz_ID),Izoh:editDollarIzoh,Mijoz_ID:sotuv.Mijoz_ID,
+        Ombor_ID:ombSrc(sotuv.Agent,mMap[editDollarMahsulot||editDollarRow.Mahsulot_ID]?.Ombor_ID||editDollarRow.Ombor_ID||""),Ombor_2:ombDest(sotuv.Mijoz_ID),Mijoz_ID:sotuv.Mijoz_ID,
+        ...(ozgarganlar(editDollarRow,{Izoh:editDollarIzoh}) as Record<string,string>),
       };
       if(!await qatorSaqla("Sotuv_savat_dollar",editDollarRow,newRow)) return;
       setSavatDollar(p=>p.map(r=>r.Savat_ID===editDollarRow.Savat_ID
@@ -937,9 +941,12 @@ export default function SotuvDetailPage() {
 
   // ── Ommaviy (bulk) tahrirlash ───────────────────────────
   function exitBulk(){ setBulkMode(false); setBulkSel(new Set()); setBulkEdits({}); }
+  // Belgilangan paytdagi qator (asl): saqlashda bazadagisi aynan shu bilan solishtiriladi. Jim yangilash ekrandagi qatorni yangilaydi,
+  // kiritilgan son va narx esa eskisidan olingan bo'lib qoladi — hozirgi ekran bilan solishtirilsa boshqa odamning tuzatishi bosib ketilardi
+  const bulkAsl=(id:string)=>savatSom.find(r=>r.Savat_ID===id)||savatDollar.find(r=>r.Savat_ID===id);
   function toggleBulkRow(savatId:string, soni:string, narx:string){
     setBulkSel(prev=>{ const n=new Set(prev); if(n.has(savatId)) n.delete(savatId); else n.add(savatId); return n; });
-    setBulkEdits(e=> e[savatId] ? e : {...e,[savatId]:{Soni:soni,Narx:narx}});
+    setBulkEdits(e=> e[savatId] ? e : {...e,[savatId]:{Soni:soni,Narx:narx,asl:bulkAsl(savatId)}});
   }
   function setBulkVal(savatId:string, field:"Soni"|"Narx"|"Mahsulot", val:string){
     setBulkEdits(e=>({...e,[savatId]:{...(e[savatId]||{Soni:"",Narx:""}),[field]:val}}));
@@ -950,7 +957,7 @@ export default function SotuvDetailPage() {
       setBulkSel(prev=>{ const n=new Set(prev); rows.forEach(r=>n.delete(r.Savat_ID)); return n; });
     } else {
       setBulkSel(prev=>{ const n=new Set(prev); rows.forEach(r=>n.add(r.Savat_ID)); return n; });
-      setBulkEdits(e=>{ const ne={...e}; rows.forEach(r=>{ if(!ne[r.Savat_ID]) ne[r.Savat_ID]={Soni:r.Soni,Narx:r.narx}; }); return ne; });
+      setBulkEdits(e=>{ const ne={...e}; rows.forEach(r=>{ if(!ne[r.Savat_ID]) ne[r.Savat_ID]={Soni:r.Soni,Narx:r.narx,asl:bulkAsl(r.Savat_ID)}; }); return ne; });
     }
   }
   async function handleBulkSave(){
@@ -975,7 +982,7 @@ export default function SotuvDetailPage() {
     try {
       // Tanlangan qatorni shu orada boshqa foydalanuvchi tuzatgan yoki o'chirgan bo'lsa hech narsa yozilmaydi: u tanlovdan chiqadi va
       // yangi holati ko'rinadi, qolganlariga yozilgan son va narxlar joyida turadi
-      const tanlangan=<T extends {Savat_ID:string}>(q:T[])=>q.filter(r=>bulkSel.has(r.Savat_ID)&&bulkEdits[r.Savat_ID]);
+      const tanlangan=<T extends {Savat_ID:string}>(q:T[])=>q.filter(r=>bulkSel.has(r.Savat_ID)&&bulkEdits[r.Savat_ID]).map(r=>(bulkEdits[r.Savat_ID].asl as T|undefined)||r);
       const [eskiS,eskiD]=await Promise.all([eskirganlari("Sotuv_Savat","Savat_ID","Sotuv_ID",tanlangan(savatSom)),eskirganlari("Sotuv_savat_dollar","Savat_ID","Sotuv_ID",tanlangan(savatDollar))]);
       if(!eskiS||!eskiD){ alert("Saqlanmadi: internet aloqasini tekshirib, qayta urinib ko'ring."); return; }
       const eskirgan=[...eskiS,...eskiD];
