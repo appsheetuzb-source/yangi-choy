@@ -7,6 +7,7 @@ import { parseOmborIds, asosiyOmbor, shopWarehouseSet } from "@/lib/ombor-transf
 import { TOKEN_RE, CHAT_RE } from "@/lib/telegram-format";
 import { BERILADIGAN_OYNALAR, standartOynalar, parseOynalar, standartmi, oynaNomi, oynalarMosla } from "@/lib/oynalar";
 import { LAVOZIMLAR, ADMIN2, adminHuquqi, boshAdminmi } from "@/lib/lavozim";
+import { ozgarganlar } from "@/lib/belgi";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 
@@ -224,7 +225,13 @@ export default function FoydalanuvchiPage() {
       qolgani.Telegram_Chat = String(qolgani.Telegram_Chat || "").trim();
       qolgani.Oynalar = oynalarQiymati(form.Lavozim, joriyTanlov);
       const yangiToken = String(Telegram_Token || "").trim();
-      const row: Record<string, string> = { ...qolgani };
+      // Tahrirda faqat o'zgargan maydonlar: eski ro'yxat boshqa Admin qo'ygan holat («Nofaol»), lavozim yoki oynalarni qaytarib yubormasin
+      const ozgarish: Partial<Foydalanuvchi> = editTarget ? ozgarganlar<Foydalanuvchi>(editTarget, qolgani) : qolgani;
+      // Oynalar lavozimga qarab tanlanadi — biri o'zgarsa ikkalasi birga yoziladi
+      if ("Lavozim" in ozgarish || "Oynalar" in ozgarish) Object.assign(ozgarish, { Lavozim: qolgani.Lavozim, Oynalar: qolgani.Oynalar });
+      // Yangi bot tokeni chat bilan birga: chatni boshqa Admin bo'shatgan bo'lsa, token chatsiz qolib, xabarlar kelmasdi
+      if (yangiToken) ozgarish.Telegram_Chat = qolgani.Telegram_Chat;
+      const row: Record<string, string> = { ...ozgarish } as Record<string, string>;
       if (String(Parol || "").trim()) row.Parol = String(Parol).trim();
       if (yangiToken) row.Telegram_Token = yangiToken;
       const res = editTarget
@@ -238,7 +245,7 @@ export default function FoydalanuvchiPage() {
       // Saqlangan foydalanuvchi ro'yxatda darhol yangilanadi (parolsiz; yangisi oxiriga qo'shiladi), keyin bazadan
       // jim yangilanadi — ro'yxat ekrandan olinmaydi, skroll joyi va ochiladigan ma'lumot eskirmaydi
       setUsers(p => editTarget
-        ? p.map(u => u.Foydalanuvchi_ID === editTarget.Foydalanuvchi_ID ? { ...u, ...qolgani } : u)
+        ? p.map(u => u.Foydalanuvchi_ID === editTarget.Foydalanuvchi_ID ? { ...u, ...ozgarish } : u)
         : [...p, { ...qolgani, Parol: "", Telegram_Token: "" }]);
       // Bot holati darhol: chat bo'shatilsa — bot uzildi (server tokenni ham o'chiradi)
       const sid = form.Foydalanuvchi_ID;

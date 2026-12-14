@@ -10,6 +10,8 @@ import { blokdagiDona, blokMosla, blokYukla, blokSaqla, blokTahrir, blokMatn, so
 import { somSumma, usdSumma } from "@/lib/summa";
 import { matnEni } from "@/lib/matn-eni";
 import { qidiruvMos } from "@/lib/qidiruv";
+import { belgiYoz } from "@/lib/belgi";
+import { eskirganlari, savatAlmashtir, savatOqi } from "@/lib/savat-yoz";
 import { mijozEskiQarz, balansSnapshot } from "@/lib/mijoz-balans";
 import { mijozLedger, mijozLedgerMalumoti, ledgerNuqta, holatMatni } from "@/lib/mijoz-ledger";
 import { sotuvTasdiqXabari } from "@/lib/telegram-xabar";
@@ -489,18 +491,18 @@ export default function SotuvDetailPage() {
     if(!sotuv||tasdiqSaving) return;
     // Tasdiqlangan (Chek bo'sh emas) bo'lsa bekor => bo'sh; aks holda tasdiqlash => TRUE
     const newChek = String(sotuv.Chek||"").trim()!=="" ? "" : "TRUE";
+    const eskiChek = sotuv.Chek || "";
     setTasdiqSaving(true);
-    setSotuv(s=>s?{...s,Chek:newChek}:s);
-    try {
-      const r = await fetch("/api/sheets",{method:"PUT",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({sheet:"Sotuv",idColumn:"Sotuv_ID",idValue:sotuv.Sotuv_ID,updates:{Chek:newChek, Status:newChek?"Tasdiqlandi":"Tasdiqlashga"}})});
-      afterWrite("Sotuv");
+    setSotuv(s=>s?{...s,Chek:newChek}:s);   // bosilgan zahoti o'zgaradi; server saqlamasa — pastda qaytariladi
+    const saqlandi = await belgiYoz("Sotuv","Sotuv_ID",sotuv.Sotuv_ID,{Chek:newChek, Status:newChek?"Tasdiqlandi":"Tasdiqlashga"});
+    afterWrite("Sotuv");
+    setSotuv(s=>s?{...s,Chek:saqlandi?newChek:eskiChek}:s);   // saqlansa ham: javob kelguncha sahifa jim yangilangan bo'lishi mumkin
+    if (saqlandi && newChek) {
       // Tasdiqlanganda sotuv qarzga qo'shiladi — mijozga Telegram (qoldiqlar chek bilan bir xil ledgerdan)
-      if (r.ok && newChek) {
-        const mj = mijozlar.find(m => String(m.Mijoz_ID||"").trim() === String(sotuv.Mijoz_ID||"").trim());
-        void sotuvTasdiqXabari({ sotuvId: sotuv.Sotuv_ID, mijozId: sotuv.Mijoz_ID, mijozNomi: mj?.Ism || "", agent: mj?.Agent || "" });
-      }
-    } finally { setTasdiqSaving(false); }
+      const mj = mijozlar.find(m => String(m.Mijoz_ID||"").trim() === String(sotuv.Mijoz_ID||"").trim());
+      void sotuvTasdiqXabari({ sotuvId: sotuv.Sotuv_ID, mijozId: sotuv.Mijoz_ID, mijozNomi: mj?.Ism || "", agent: mj?.Agent || "" });
+    }
+    setTasdiqSaving(false);
   }
 
   // Inline add — bir vaqtda bir nechta qator (har biri to'lganda avtomat saqlanadi)
@@ -653,23 +655,19 @@ export default function SotuvDetailPage() {
   async function toggleSomCheck(s:SotuvSavatRow) {
     const newVal=s.Check==="FALSE"?"TRUE":"FALSE";
     setTogglingId(s.Savat_ID);
-    try {
-      await fetch("/api/sheets",{method:"PUT",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({sheet:"Sotuv_Savat",idColumn:"Savat_ID",idValue:s.Savat_ID,row:{Check:newVal}})});
-      afterWrite("Sotuv_Savat");
-      setSavatSom(p=>p.map(r=>r.Savat_ID===s.Savat_ID?{...r,Check:newVal}:r));
-    } finally { setTogglingId(null); }
+    const saqlandi = await belgiYoz("Sotuv_Savat","Savat_ID",s.Savat_ID,{Check:newVal});
+    afterWrite("Sotuv_Savat");
+    if(saqlandi) setSavatSom(p=>p.map(r=>r.Savat_ID===s.Savat_ID?{...r,Check:newVal}:r));
+    setTogglingId(null);
   }
 
   async function toggleDollarCheck(s:SotuvSavatDollarRow) {
     const newVal=s.Check==="FALSE"?"TRUE":"FALSE";
     setTogglingId(s.Savat_ID);
-    try {
-      await fetch("/api/sheets",{method:"PUT",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({sheet:"Sotuv_savat_dollar",idColumn:"Savat_ID",idValue:s.Savat_ID,row:{Check:newVal}})});
-      afterWrite("Sotuv_savat_dollar");
-      setSavatDollar(p=>p.map(r=>r.Savat_ID===s.Savat_ID?{...r,Check:newVal}:r));
-    } finally { setTogglingId(null); }
+    const saqlandi = await belgiYoz("Sotuv_savat_dollar","Savat_ID",s.Savat_ID,{Check:newVal});
+    afterWrite("Sotuv_savat_dollar");
+    if(saqlandi) setSavatDollar(p=>p.map(r=>r.Savat_ID===s.Savat_ID?{...r,Check:newVal}:r));
+    setTogglingId(null);
   }
 
   function openEdit() {
@@ -842,6 +840,18 @@ export default function SotuvDetailPage() {
     } finally { setEditSaving(false); }
   }
 
+  // Savat qatori JOYIDA tuzatiladi (o'chirib qayta qo'shilmaydi): shu orada boshqa foydalanuvchi savatni qayta saqlagan bo'lsa,
+  // eskisi o'chmay, mahsulot ikki marta yozilib qolardi. «Berildi» belgisi yozilmaydi — uni qator tahriri ochiqligida ham almashtirsa bo'ladi
+  async function qatorSaqla(sheet:"Sotuv_Savat"|"Sotuv_savat_dollar", eski:SotuvSavatRow|SotuvSavatDollarRow, ustunlar:Record<string,string>):Promise<boolean> {
+    const eskirgan=await eskirganlari(sheet,"Savat_ID","Savat_ID",[eski]);
+    if(eskirgan?.length===0&&await belgiYoz(sheet,"Savat_ID",eski.Savat_ID,ustunlar)) return true;
+    if(eskirgan?.length){ setEditSomRow(null); setEditDollarRow(null); }   // tahrir yopiladi — boshqa odam qo'ygan son ko'rinsin
+    showToast("Saqlanmadi — sahifa yangilandi, mahsulotni tekshirib qayta urinib ko'ring", false);
+    savatniYangila();
+    return false;
+  }
+  function savatniYangila() { afterWrite("Sotuv"); afterWrite("Sotuv_Savat"); afterWrite("Sotuv_savat_dollar"); loadData(true); }
+
   async function handleEditSomSave() {
     if(!editSomRow||!sotuv) return;
     // Cheklov (avval bu yerda umuman yo'q edi - tan narxdan past saqlash mumkin edi)
@@ -850,7 +860,6 @@ export default function SotuvDetailPage() {
     if(priceBelowCost(somMid,editSomNarx,"som")){ showToast((mMap[somMid]?.Nomi||"Mahsulot")+" - tan narxidan past, saqlanmadi", false); return; }
     setEditSomSaving(true);
     const newSumma=somSumma(num(editSomSoni),num(editSomNarx));
-    const newId=uid();
     const somKurs=rowKurs(editSomRow.Kurs);
     const somTan=tanSnapSom(mMap[somMid],somKurs); const somFoyda=num(editSomNarx)-somTan;
     // Bu yerda faqat jami Soni tahrirlanadi: Soni/mahsulot o'zgarsa Blok yangi Soni'dan qayta hisoblanadi,
@@ -859,20 +868,17 @@ export default function SotuvDetailPage() {
     try {
       const [,moRow,yRow]=sotuv.Sana.split(".");
       const newRow={
-        Savat_ID:newId,Yil:yRow,Oy:moRow.replace(/^0/,""),Sana:sotuv.Sana,
+        Yil:yRow,Oy:moRow.replace(/^0/,""),Sana:sotuv.Sana,
         Sotuv_ID:sotuv.Sotuv_ID,Agent:sotuv.Agent,Mahsulot_ID:editSomMahsulot||editSomRow.Mahsulot_ID,
         Soni:editSomSoni,Blok:somBlok,Som_Narx:editSomNarx,Kurs:somKurs,
         Summa_som:String(newSumma),
         Som_tan_narx:String(Math.round(somTan)),Foyda:String(Math.round(somFoyda)),Foyda_summasi_som:String(Math.round(num(editSomSoni)*somFoyda)),
-        Ombor_ID:ombSrc(sotuv.Agent,mMap[editSomMahsulot||editSomRow.Mahsulot_ID]?.Ombor_ID||editSomRow.Ombor_ID||""),Ombor_2:ombDest(sotuv.Mijoz_ID),Raqam:"",Vaqt:sotuv.Sana,Check:editSomRow.Check||"",Izoh:editSomIzoh,Mijoz_ID:sotuv.Mijoz_ID,
+        Ombor_ID:ombSrc(sotuv.Agent,mMap[editSomMahsulot||editSomRow.Mahsulot_ID]?.Ombor_ID||editSomRow.Ombor_ID||""),Ombor_2:ombDest(sotuv.Mijoz_ID),Izoh:editSomIzoh,Mijoz_ID:sotuv.Mijoz_ID,
       };
-      await fetch("/api/sheets",{method:"DELETE",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({sheet:"Sotuv_Savat",idColumn:"Savat_ID",idValue:editSomRow.Savat_ID})});
-      await fetch("/api/sheets",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({sheet:"Sotuv_Savat",row:newRow})});
+      if(!await qatorSaqla("Sotuv_Savat",editSomRow,newRow)) return;
       setSavatSom(p=>p.map(r=>r.Savat_ID===editSomRow.Savat_ID
-        ?{...r,Savat_ID:newId,Mahsulot_ID:editSomMahsulot||editSomRow.Mahsulot_ID,Soni:editSomSoni,Blok:somBlok,Som_Narx:editSomNarx,Summa_som:String(newSumma),Izoh:editSomIzoh,Foyda_summasi_som:newRow.Foyda_summasi_som}:r));
-      replaceSheetRows("Sotuv_Savat","Savat_ID",[editSomRow.Savat_ID],[newRow]);
+        ?{...r,Mahsulot_ID:editSomMahsulot||editSomRow.Mahsulot_ID,Soni:editSomSoni,Blok:somBlok,Som_Narx:editSomNarx,Summa_som:String(newSumma),Izoh:editSomIzoh,Foyda_summasi_som:newRow.Foyda_summasi_som}:r));
+      replaceSheetRows("Sotuv_Savat","Savat_ID",[editSomRow.Savat_ID],[{...editSomRow,...newRow}]);
       setEditSomRow(null);
     } finally { setEditSomSaving(false); }
   }
@@ -885,7 +891,6 @@ export default function SotuvDetailPage() {
     if(priceBelowCost(usdMid,editDollarNarx,"dollar")){ showToast((mMap[usdMid]?.Nomi||"Mahsulot")+" - tan narxidan past, saqlanmadi", false); return; }
     setEditDollarSaving(true);
     const newSumma=usdSumma(num(editDollarSoni),num(editDollarNarx));
-    const newId=uid();
     const usdKurs=rowKurs(editDollarRow.Kurs);
     const usdTan=tanSnapUsd(mMap[usdMid],usdKurs); const usdFoyda=num(editDollarNarx)-usdTan;
     // Bu yerda faqat jami Soni tahrirlanadi: Soni/mahsulot o'zgarsa Blok yangi Soni'dan qayta hisoblanadi,
@@ -894,20 +899,17 @@ export default function SotuvDetailPage() {
     try {
       const [,moRow,yRow]=sotuv.Sana.split(".");
       const newRow={
-        Savat_ID:newId,Yil:yRow,Oy:moRow.replace(/^0/,""),Sana:sotuv.Sana,
+        Yil:yRow,Oy:moRow.replace(/^0/,""),Sana:sotuv.Sana,
         Sotuv_ID:sotuv.Sotuv_ID,Agent:sotuv.Agent,Mahsulot_ID:editDollarMahsulot||editDollarRow.Mahsulot_ID,
         Soni:editDollarSoni,Blok:usdBlok,Narx:editDollarNarx,Kurs:usdKurs,
         Summa:String(newSumma),
         Tan_narx:usdTan.toFixed(2),Foyda:usdFoyda.toFixed(2),Foyda_summasi_som:(usdFoyda*num(editDollarSoni)).toFixed(2),
-        Ombor_ID:ombSrc(sotuv.Agent,mMap[editDollarMahsulot||editDollarRow.Mahsulot_ID]?.Ombor_ID||editDollarRow.Ombor_ID||""),Ombor_2:ombDest(sotuv.Mijoz_ID),Raqam:"",Vaqt:sotuv.Sana,Check:editDollarRow.Check||"",Izoh:editDollarIzoh,Mijoz_ID:sotuv.Mijoz_ID,
+        Ombor_ID:ombSrc(sotuv.Agent,mMap[editDollarMahsulot||editDollarRow.Mahsulot_ID]?.Ombor_ID||editDollarRow.Ombor_ID||""),Ombor_2:ombDest(sotuv.Mijoz_ID),Izoh:editDollarIzoh,Mijoz_ID:sotuv.Mijoz_ID,
       };
-      await fetch("/api/sheets",{method:"DELETE",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({sheet:"Sotuv_savat_dollar",idColumn:"Savat_ID",idValue:editDollarRow.Savat_ID})});
-      await fetch("/api/sheets",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({sheet:"Sotuv_savat_dollar",row:newRow})});
+      if(!await qatorSaqla("Sotuv_savat_dollar",editDollarRow,newRow)) return;
       setSavatDollar(p=>p.map(r=>r.Savat_ID===editDollarRow.Savat_ID
-        ?{...r,Savat_ID:newId,Mahsulot_ID:editDollarMahsulot||editDollarRow.Mahsulot_ID,Soni:editDollarSoni,Blok:usdBlok,Narx:editDollarNarx,Summa:String(newSumma),Izoh:editDollarIzoh,Tan_narx:newRow.Tan_narx,Foyda:newRow.Foyda}:r));
-      replaceSheetRows("Sotuv_savat_dollar","Savat_ID",[editDollarRow.Savat_ID],[newRow]);
+        ?{...r,Mahsulot_ID:editDollarMahsulot||editDollarRow.Mahsulot_ID,Soni:editDollarSoni,Blok:usdBlok,Narx:editDollarNarx,Summa:String(newSumma),Izoh:editDollarIzoh,Tan_narx:newRow.Tan_narx,Foyda:newRow.Foyda}:r));
+      replaceSheetRows("Sotuv_savat_dollar","Savat_ID",[editDollarRow.Savat_ID],[{...editDollarRow,...newRow}]);
       setEditDollarRow(null);
     } finally { setEditDollarSaving(false); }
   }
@@ -971,6 +973,20 @@ export default function SotuvDetailPage() {
     const usdSnap=(r:SotuvSavatDollarRow,e:BE)=>{ const t=tanSnapUsd(mMap[e.Mahsulot||r.Mahsulot_ID],rowKurs(r.Kurs)); const f=num(e.Narx)-t;
       return {Tan_narx:t.toFixed(2),Foyda:f.toFixed(2),Foyda_summasi_som:(f*num(e.Soni)).toFixed(2)}; };
     try {
+      // Tanlangan qatorni shu orada boshqa foydalanuvchi tuzatgan yoki o'chirgan bo'lsa hech narsa yozilmaydi: u tanlovdan chiqadi va
+      // yangi holati ko'rinadi, qolganlariga yozilgan son va narxlar joyida turadi
+      const tanlangan=<T extends {Savat_ID:string}>(q:T[])=>q.filter(r=>bulkSel.has(r.Savat_ID)&&bulkEdits[r.Savat_ID]);
+      const [eskiS,eskiD]=await Promise.all([eskirganlari("Sotuv_Savat","Savat_ID","Sotuv_ID",tanlangan(savatSom)),eskirganlari("Sotuv_savat_dollar","Savat_ID","Sotuv_ID",tanlangan(savatDollar))]);
+      if(!eskiS||!eskiD){ alert("Saqlanmadi: internet aloqasini tekshirib, qayta urinib ko'ring."); return; }
+      const eskirgan=[...eskiS,...eskiD];
+      if(eskirgan.length){
+        const idlar=new Set(eskirgan.map(r=>r.Savat_ID));
+        setBulkSel(p=>new Set([...p].filter(i=>!idlar.has(i))));
+        setBulkEdits(p=>Object.fromEntries(Object.entries(p).filter(([i])=>!idlar.has(i))));
+        savatniYangila();
+        alert("Saqlanmadi — shu mahsulotlarni boshqa foydalanuvchi o'zgartirgan:\n• "+eskirgan.map(r=>mMap[r.Mahsulot_ID]?.Nomi||r.Mahsulot_ID).join("\n• ")+"\n\nYangi holati yuklandi: ularni tekshirib, «Saqlash»ni yana bosing.");
+        return;
+      }
       for(const r of savatSom){
         if(!bulkSel.has(r.Savat_ID)) continue;
         const e=bulkEdits[r.Savat_ID]; if(!e) continue;
@@ -1039,20 +1055,11 @@ export default function SotuvDetailPage() {
     setDeleting(true);
     const sid=sotuv.Sotuv_ID;
     try {
-      const [ssRes,sdRes]=await Promise.all([
-        fetchSheetWhere("Sotuv_Savat", "Sotuv_ID", sid),
-        fetchSheetWhere("Sotuv_savat_dollar", "Sotuv_ID", sid),
-      ]);
-      const somItems=(ssRes.data||[]) as {Savat_ID:string;Sotuv_ID:string}[];
-      const dollarItems=(sdRes.data||[]) as {Savat_ID:string;Sotuv_ID:string}[];
-      for(const r of somItems){
-        await fetch("/api/sheets",{method:"DELETE",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({sheet:"Sotuv_Savat",idColumn:"Savat_ID",idValue:r.Savat_ID})});
-      }
-      for(const r of dollarItems){
-        await fetch("/api/sheets",{method:"DELETE",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({sheet:"Sotuv_savat_dollar",idColumn:"Savat_ID",idValue:r.Savat_ID})});
-      }
+      // Savat keshdan emas, bazadan o'qiladi: shu orada qo'shilgan mahsulot egasiz qolib ketmasin. O'chmasa — sotuvning o'zi ham qoladi
+      const [som,dollar]=await Promise.all([savatOqi("Sotuv_Savat","Sotuv_ID",sid),savatOqi("Sotuv_savat_dollar","Sotuv_ID",sid)]);
+      if(!som||!dollar||!await savatAlmashtir([
+        {sheet:"Sotuv_Savat",idColumn:"Savat_ID",eski:som,yangi:[]},
+        {sheet:"Sotuv_savat_dollar",idColumn:"Savat_ID",eski:dollar,yangi:[]}])){ alert("Sotuv o'chirilmadi — internet aloqasini tekshirib, qayta urinib ko'ring."); return; }
       await fetch("/api/sheets",{method:"DELETE",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({sheet:"Sotuv",idColumn:"Sotuv_ID",idValue:sid})});
       afterWrite("Sotuv");
@@ -1147,16 +1154,6 @@ export default function SotuvDetailPage() {
       setDeleteTolov(null);
       setTimeout(()=>loadData(true),600);   // jim — skroll joyi saqlanadi
     } finally { setDeletingTolov(false); }
-  }
-
-  async function toggleTolovAkt(t:STolov) {
-    setTogglingId(t.Tolov_ID);
-    const newVal=(t.Check==="True"||t.Check==="true")?"False":"True";
-    await fetch("/api/sheets",{method:"PUT",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({sheet:"S_tolov",idColumn:"Tolov_ID",idValue:t.Tolov_ID,row:{...t,Check:newVal}})});
-    afterWrite("S_tolov");
-    setStolovlar(p=>p.map(r=>r.Tolov_ID===t.Tolov_ID?{...r,Check:newVal}:r));
-    setTogglingId(null);
   }
 
   const aItems  = useMemo(()=>agentlar.map(a=>({id:a.Foydalanuvchi_ID,label:a.Nomi})),[agentlar]);

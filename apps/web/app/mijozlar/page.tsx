@@ -1,5 +1,6 @@
 ﻿"use client";
 import { fetchSheet, afterWrite } from "@/lib/sheet-cache";
+import { ozgarganlar } from "@/lib/belgi";
 import { useScrollLock } from "@/lib/use-scroll-lock";
 import FabAdd from "@/components/FabAdd";
 import { useAuth } from "@/lib/AuthContext";
@@ -281,18 +282,20 @@ export default function MijozlarPage() {
     if (!form.Ism.trim()) return;
     setSaving(true);
     try {
-      if (editTarget) {
-        await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sheet: "Mijozlar", idColumn: "Mijoz_ID", idValue: editTarget.Mijoz_ID, row: form }) });
+      let res: Response;
+      const tahrir = editTarget, ozgarish = tahrir ? ozgarganlar(tahrir, form) : form;
+      if (tahrir) {
+        res = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sheet: "Mijozlar", idColumn: "Mijoz_ID", idValue: tahrir.Mijoz_ID, row: ozgarish }) });
       } else {
-        await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
+        res = await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sheet: "Mijozlar", row: form }) });
       }
       // Saqlangan mijoz ro'yxatda darhol yangilanadi (yangisi oxiriga qo'shiladi), keyin bazadan
-      // jim yangilanadi — ro'yxat ekrandan olinmaydi, skroll joyi saqlashdan oldingidek qoladi
-      const tahrir = editTarget;
-      setMijozlar(p => tahrir
-        ? p.map(m => m.Mijoz_ID === tahrir.Mijoz_ID ? { ...m, ...form } : m)
+      // jim yangilanadi — ro'yxat ekrandan olinmaydi, skroll joyi saqlashdan oldingidek qoladi.
+      // Server rad etsa (res.ok emas) ro'yxat o'zgarmaydi — saqlanmagan narsa saqlangandek ko'rinmasin
+      if (res.ok) setMijozlar(p => tahrir
+        ? p.map(m => m.Mijoz_ID === tahrir.Mijoz_ID ? { ...m, ...ozgarish } : m)
         : [...p, form]);
       setDrawerOpen(false); afterWrite("Mijozlar"); loadData(800, true);
     } finally { setSaving(false); }

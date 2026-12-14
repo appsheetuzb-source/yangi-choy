@@ -10,6 +10,7 @@ import { usePersistedState } from "@/lib/usePersistedState";
 import { taminotchiChegirmasi, chegirmaMatn, type ChegirmaManbasi, type ChegirmaQator } from "@/lib/chegirma";
 import { statusOchirilgan, OCHIRILGAN_STATUS } from "@/lib/taminotchi-nom";
 import { qidiruvMos } from "@/lib/qidiruv";
+import { belgiYoz, ozgarganlar } from "@/lib/belgi";
 
 interface Taminotchi {
   Taminotchi_ID: string; Ism: string; Telefon: string; Valyuta: string;
@@ -171,14 +172,11 @@ export default function TaminotchiPage() {
 
   async function handleTiklash(t: Taminotchi) {
     setTiklanmoqda(t.Taminotchi_ID);
-    try {
-      const res = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "Taminotchi", idColumn: "Taminotchi_ID", idValue: t.Taminotchi_ID,
-          row: { ...t, Status: "" } }) });
-      // Ro'yxatda darhol tiklanadi (faqat server saqlagan bo'lsa), bazadan jim yangilanadi — skroll joyi o'zgarmaydi
-      if (res.ok) setTaminotchilar(p => p.map(x => x.Taminotchi_ID === t.Taminotchi_ID ? { ...x, Status: "" } : x));
-      afterWrite("Taminotchi"); loadData(800, true);
-    } finally { setTiklanmoqda(""); }
+    const saqlandi = await belgiYoz("Taminotchi", "Taminotchi_ID", t.Taminotchi_ID, { Status: "" });
+    // Ro'yxatda darhol tiklanadi (faqat server saqlagan bo'lsa), bazadan jim yangilanadi — skroll joyi o'zgarmaydi
+    if (saqlandi) setTaminotchilar(p => p.map(x => x.Taminotchi_ID === t.Taminotchi_ID ? { ...x, Status: "" } : x));
+    afterWrite("Taminotchi"); loadData(800, true);
+    setTiklanmoqda("");
   }
 
   const ochirilganlar = taminotchilar.filter(t => statusOchirilgan(t.Status));
@@ -215,9 +213,10 @@ export default function TaminotchiPage() {
     setSaving(true);
     try {
       let res: Response;
+      const ozgarish = editTarget ? ozgarganlar(editTarget, form) : form;
       if (editTarget) {
         res = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sheet: "Taminotchi", idColumn: "Taminotchi_ID", idValue: editTarget.Taminotchi_ID, row: form }) });
+          body: JSON.stringify({ sheet: "Taminotchi", idColumn: "Taminotchi_ID", idValue: editTarget.Taminotchi_ID, row: ozgarish }) });
       } else {
         res = await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sheet: "Taminotchi", row: form }) });
@@ -226,7 +225,7 @@ export default function TaminotchiPage() {
       // jim yangilanadi — ro'yxat ekrandan olinmaydi, skroll joyi saqlashdan oldingidek qoladi.
       // Server rad etsa (res.ok emas) ro'yxat o'zgarmaydi — saqlanmagan narsa saqlangandek ko'rinmasin
       if (res.ok) setTaminotchilar(p => editTarget
-        ? p.map(t => t.Taminotchi_ID === editTarget.Taminotchi_ID ? { ...t, ...form } : t)
+        ? p.map(t => t.Taminotchi_ID === editTarget.Taminotchi_ID ? { ...t, ...ozgarish } : t)
         : [...p, form]);
       setDrawerOpen(false); afterWrite("Taminotchi"); loadData(800, true);
     } finally { setSaving(false); }
@@ -239,12 +238,10 @@ export default function TaminotchiPage() {
       // YUMSHOQ o'chirish: qator o'chirilmaydi, Status = "O'chirilgan" bo'ladi.
       // Avval DELETE qilinardi va ta'minotchining NOMI butunlay yo'qolib, eski
       // xarid/to'lovlarda faqat "—" ko'rinardi (BETA TEA va AXMET BEY shu holatda).
-      const res = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "Taminotchi", idColumn: "Taminotchi_ID", idValue: deleteTarget.Taminotchi_ID,
-          row: { ...deleteTarget, Status: OCHIRILGAN_STATUS } }) });
+      const saqlandi = await belgiYoz("Taminotchi", "Taminotchi_ID", deleteTarget.Taminotchi_ID, { Status: OCHIRILGAN_STATUS });
       // Ro'yxatdan darhol olinadi ("O'chirilganlar"ga o'tadi; faqat server saqlagan bo'lsa), bazadan jim yangilanadi — skroll joyi o'zgarmaydi
       const ochirildi = deleteTarget.Taminotchi_ID;
-      if (res.ok) setTaminotchilar(p => p.map(t => t.Taminotchi_ID === ochirildi ? { ...t, Status: OCHIRILGAN_STATUS } : t));
+      if (saqlandi) setTaminotchilar(p => p.map(t => t.Taminotchi_ID === ochirildi ? { ...t, Status: OCHIRILGAN_STATUS } : t));
       afterWrite("Taminotchi"); setDeleteTarget(null); loadData(800, true);
     } finally { setDeleting(false); }
   }

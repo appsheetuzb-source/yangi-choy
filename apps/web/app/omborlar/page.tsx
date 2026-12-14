@@ -1,5 +1,6 @@
 "use client";
 import { fetchSheet, afterWrite } from "@/lib/sheet-cache";
+import { ozgarganlar } from "@/lib/belgi";
 import { computeInvByOmbor, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { birlikOf, boshJami, qoshJami, fmtJami } from "@/lib/birlik";
@@ -105,9 +106,10 @@ export default function OmborlarPage() {
     setSaving(true);
     try {
       let res: Response;
+      const ozgarish = editTarget ? ozgarganlar(editTarget, form) : form;
       if (editTarget) {
         res = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sheet: "Ombor", idColumn: "Ombor_ID", idValue: editTarget.Ombor_ID, row: form }) });
+          body: JSON.stringify({ sheet: "Ombor", idColumn: "Ombor_ID", idValue: editTarget.Ombor_ID, row: ozgarish }) });
       } else {
         res = await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sheet: "Ombor", row: form }) });
@@ -116,7 +118,7 @@ export default function OmborlarPage() {
       // Saqlangan ombor ro'yxatda darhol yangilanadi (yangisi oxiriga qo'shiladi), keyin bazadan
       // jim yangilanadi — kartalar ekrandan olinmaydi, skroll joyi saqlashdan oldingidek qoladi
       setOmborlar(p => editTarget
-        ? p.map(o => o.Ombor_ID === editTarget.Ombor_ID ? { ...o, ...form } : o)
+        ? p.map(o => o.Ombor_ID === editTarget.Ombor_ID ? { ...o, ...ozgarish } : o)
         : [...p, form]);
       setDrawerOpen(false); afterWrite("Ombor"); loadData(600, true);
     } catch { alert("Ombor saqlanmadi — tarmoq xatosi"); }

@@ -10,6 +10,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { tolovXabari, tolovTahrirSarlavhasi, tolovOlibTashlandiXabari } from "@/lib/telegram-xabar";
 import { ayirboshlashmi } from "@/lib/mijoz-ledger";
+import { belgiHa, belgiYoz, tolovOzgarishi } from "@/lib/belgi";
 
 interface Gazna { Gazna_ID: string; Nomi: string; Turi: string; }
 interface STolov {
@@ -120,7 +121,7 @@ export default function SotuvTolovDetailPage() {
       setAgentlar((fR.data || []) as Foydalanuvchi[]);
       setSotuvlar((sR.data || []) as Sotuv[]);
       setGaznalar(((gzR.data || []) as Gazna[]).filter(g => g.Gazna_ID));
-      if (!found.Dollar_Kursi || parseFloat(found.Dollar_Kursi) < 11000) tahrirOch(found, "");
+      if (num(found.Dollar_Kursi) < 11000) tahrirOch(found, "");
     }).catch(e => { if (!jim) setError(e instanceof Error ? e.message : "Xatolik"); })
       .finally(() => { if (!jim) setLoading(false); });
   }, [id, tahrirOch]);
@@ -164,6 +165,7 @@ export default function SotuvTolovDetailPage() {
   }
 
   function tryCloseEdit() {
+    if (saving) return;   // javob kelguncha oyna ochiq turadi — saqlanmasa yozilganlar yo'qolmasin
     if (num(editKurs) < 11000) {
       setKursShake(true);
       setTimeout(() => setKursShake(false), 600);
@@ -186,18 +188,20 @@ export default function SotuvTolovDetailPage() {
     // Mijoz almashsa eski mijozning sotuviga bog'lanish olib tashlanadi (sotuvning o'zi shu mijozga o'tkazilgan bo'lsa — qoladi)
     const sotuvUziladi = mijozAlmashdi && !!tolov.Sotuv_ID && sotuvlar.find(s => s.Sotuv_ID === tolov.Sotuv_ID)?.Mijoz_ID !== mijozId;
     try {
-      // Bazaga FAQAT oynadagi maydonlar yoziladi, mijoz va sotuv esa almashgan bo'lsagina: sahifa ochiq turganda boshqa
-      // foydalanuvchi shu to'lovning mijozini yoki akt belgisini o'zgartirgan bo'lsa, eskisi bilan bosib ketilmaydi
+      // Bazaga FAQAT o'zgartirilgan maydonlar yoziladi: sahifa ochiq turganda boshqa foydalanuvchi shu to'lovning
+      // summasini, mijozini yoki akt belgisini o'zgartirgan bo'lsa, eskisi bilan bosib ketilmaydi
       const ozgarish: Partial<STolov> = {
         // Akt sverka belgisi avvalgi mijoz bilan solishtirilgani — yangi mijozda boshidan (yangi to'lovdagidek)
         ...(mijozAlmashdi ? { Mijoz_ID: mijozId, Check: "False" } : {}),
         ...(sotuvUziladi ? { Sotuv_ID: "" } : {}),
-        Valyuta: isSom ? "So'm" : "Dollar", Turi: editTuri,
-        Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy, Vaqt: editVaqt || tolov.Vaqt,
-        Som: String(somVal), Dollar: String(usdVal),
-        Summa: summa, Summa_dollar: summaDollar,
-        Dollar_Kursi: editKurs, Izoh: editIzoh,
-        Gazna_ID: editGazna, Gazna_dollar_ID: editGaznaDollar,
+        ...tolovOzgarishi<STolov>(tolov, {
+          Valyuta: isSom ? "So'm" : "Dollar", Turi: editTuri,
+          Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy, Vaqt: editVaqt || tolov.Vaqt,
+          Som: String(somVal), Dollar: String(usdVal),
+          Summa: summa, Summa_dollar: summaDollar,
+          Dollar_Kursi: editKurs, Izoh: editIzoh,
+          Gazna_ID: editGazna, Gazna_dollar_ID: editGaznaDollar,
+        }),
       };
       // Saqlangach sahifada darhol aynan shu ko'rinadi (pastda)
       const yangiRow: STolov = { ...tolov, ...ozgarish };
@@ -220,7 +224,7 @@ export default function SotuvTolovDetailPage() {
       // Avvalgi mijozning chatidagi oxirgi qoldiq endi noto'g'ri — unga ham hozirgisi yuboriladi (o'z agentining chatiga)
       if (mijozAlmashdi && eski) void tolovOlibTashlandiXabari({
         mijozId: tolov.Mijoz_ID, mijozNomi: eski.Ism, sana: tolov.Sana, vaqt: tolov.Vaqt,
-        somVal: num(tolov.Som), usdVal: num(tolov.Dollar), agent: eski.Agent || "",
+        somVal: num(tolov.Som), usdVal: num(tolov.Dollar), tolovId: "Som" in ozgarish ? "" : tolov.Tolov_ID, agent: eski.Agent || "",
       });
 
       afterWrite("S_tolov");
@@ -250,15 +254,10 @@ export default function SotuvTolovDetailPage() {
   async function toggleAkt() {
     if (!tolov) return;
     setToggling(true);
-    const isHa = tolov.Check === "True" || tolov.Check === "true" || tolov.Check === "TRUE";
-    const newVal = isHa ? "False" : "True";
-    await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sheet: "S_tolov", idColumn: "Tolov_ID", idValue: tolov.Tolov_ID,
-        row: { Check: newVal }   // faqat belgi — eskirgan sahifa boshqa o'zgarishlarni (mijoz, summa) qaytarib yubormasin
-      })
-    });
+    const newVal = belgiHa(tolov.Check) ? "False" : "True";
+    const saqlandi = await belgiYoz("S_tolov", "Tolov_ID", tolov.Tolov_ID, { Check: newVal });
     afterWrite("S_tolov");
-    setTolov(p => p ? { ...p, Check: newVal } : p);
+    if (saqlandi) setTolov(p => p ? { ...p, Check: newVal } : p);
     setToggling(false);
   }
 
@@ -289,7 +288,7 @@ export default function SotuvTolovDetailPage() {
   const jamiSom  = num(tolov.Summa);
   const jamiUsd  = num(tolov.Summa_dollar);
   const kurs     = num(tolov.Dollar_Kursi);
-  const isHa     = tolov.Check === "True" || tolov.Check === "true" || tolov.Check === "TRUE";
+  const isHa     = belgiHa(tolov.Check);
 
   const editPreview = editValyuta === "Som"
     ? num(editSom) + num(editDollar) * num(editKurs)

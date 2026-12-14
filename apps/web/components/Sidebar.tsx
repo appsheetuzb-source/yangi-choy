@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
@@ -42,6 +42,7 @@ export default function Sidebar() {
   const [passForm, setPassForm] = useState({ old: "", new1: "", new2: "" });
   const [passErr, setPassErr] = useState("");
   const [passSaving, setPassSaving] = useState(false);
+  const parolOchilgan = useRef(0);   // parol oynasi ochilgan vaqt
   const pathname = usePathname();
   const router   = useRouter();
   const { user, logout } = useAuth();
@@ -71,6 +72,7 @@ export default function Sidebar() {
       }
       setShowChangePass(false);
       setPassForm({ old: "", new1: "", new2: "" });
+      window.dispatchEvent(new CustomEvent("app:save", { detail: "success" }));   // «Saqlandi» (components/SaveToast.tsx)
     } catch { setPassErr("Tarmoq xatosi. Qayta urinib ko'ring."); }
     finally { setPassSaving(false); }
   }
@@ -92,7 +94,7 @@ export default function Sidebar() {
         </div>
 
         {/* Actions */}
-        <button onClick={() => { setShowChangePass(true); setPassForm({ old: "", new1: "", new2: "" }); setPassErr(""); }}
+        <button onClick={() => { parolOchilgan.current = Date.now(); setShowChangePass(true); setPassForm({ old: "", new1: "", new2: "" }); setPassErr(""); }}
           style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 9, fontSize: 12.5, fontWeight: 500, color: "var(--text-2)", cursor: "pointer", border: "none", background: "transparent", transition: "all .12s", textAlign: "left" }}
           onMouseEnter={e => { e.currentTarget.style.background = "var(--white)"; e.currentTarget.style.color = "var(--text)"; }}
           onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--text-2)"; }}>
@@ -122,7 +124,7 @@ export default function Sidebar() {
   }, []);
 
   // Sahifa o'zgarganda mobilni yop
-  useEffect(() => { setMobileOpen(false); }, [pathname]);
+  useEffect(() => { setMobileOpen(false); setShowChangePass(false); }, [pathname]);
 
   // Body scroll lock when mobile menu open
   useEffect(() => {
@@ -140,6 +142,34 @@ export default function Sidebar() {
         : pathname === item.href || pathname?.startsWith(item.href + "/")
     )
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+
+  // Parolni o'zgartirish oynasi — kompyuterda ham, telefonda ham shu. Telefonda menyu (<aside>) ICHIGA qo'yilmaydi:
+  // u transform bilan suriladi, ichidagi position: fixed butun ekranga emas, menyuning o'ziga bog'lanib qolardi.
+  // Fon bosilsa yopiladi — saqlanayotganda emas (rad javobi ko'rinmay qolardi) va menyu tugmasi ikki marta tez bosilganda ham emas
+  const fonBosildi = () => { if (!passSaving && Date.now() - parolOchilgan.current > 500) setShowChangePass(false); };
+  const parolOynasi = showChangePass && (
+    <div onClick={fonBosildi} style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(0,0,0,.6)", display: "flex", padding: 20, overflowY: "auto" }}>
+      {/* Telefonda oyna tepada turadi — klaviatura ochilganda «Saqlash» tugmasi ham ko'rinib tursin */}
+      <div onClick={e => e.stopPropagation()} style={{ margin: isMobile ? "0 auto auto" : "auto", background: "var(--white-2)", border: "1px solid var(--border-2)", borderRadius: 18, width: "100%", maxWidth: 380, padding: 28, boxShadow: "0 16px 48px rgba(0,0,0,.5)" }}>
+        <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text)", marginBottom: 20 }}>Parolni o&apos;zgartirish</h3>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {["old","new1","new2"].map((k, i) => (
+            <div key={k} className="field">
+              <label>{["Joriy parol","Yangi parol","Yangi parol (takror)"][i]}</label>
+              <input type="password" value={passForm[k as keyof typeof passForm]}
+                onChange={e => setPassForm(f => ({ ...f, [k]: e.target.value }))}
+                placeholder="••••••••" />
+            </div>
+          ))}
+          {passErr && <p style={{ fontSize: 12, color: "var(--red)", fontWeight: 600, padding: "8px 12px", background: "var(--red-bg)", borderRadius: 8 }}>{passErr}</p>}
+        </div>
+        <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
+          <button className="btn btn--outline" style={{ flex: 1 }} onClick={() => setShowChangePass(false)} disabled={passSaving}>Bekor</button>
+          <button className="btn btn--primary" style={{ flex: 1 }} onClick={handleChangePass} disabled={passSaving}>{passSaving ? "Saqlanmoqda..." : "Saqlash"}</button>
+        </div>
+      </div>
+    </div>
+  );
 
   if (isMobile) {
     return (
@@ -219,6 +249,8 @@ export default function Sidebar() {
 
           {UserFooter()}
         </aside>
+
+        {parolOynasi}
       </>
     );
   }
@@ -273,29 +305,7 @@ export default function Sidebar() {
 
       {UserFooter()}
 
-      {/* Parol o'zgartirish modal */}
-      {showChangePass && (
-        <div onClick={() => setShowChangePass(false)} style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div onClick={e => e.stopPropagation()} style={{ background: "var(--white-2)", border: "1px solid var(--border-2)", borderRadius: 18, width: "100%", maxWidth: 380, padding: 28, boxShadow: "0 16px 48px rgba(0,0,0,.5)" }}>
-            <h3 style={{ fontSize: 16, fontWeight: 700, color: "var(--text)", marginBottom: 20 }}>Parolni o&apos;zgartirish</h3>
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {["old","new1","new2"].map((k, i) => (
-                <div key={k} className="field">
-                  <label>{["Joriy parol","Yangi parol","Yangi parol (takror)"][i]}</label>
-                  <input type="password" value={passForm[k as keyof typeof passForm]}
-                    onChange={e => setPassForm(f => ({ ...f, [k]: e.target.value }))}
-                    placeholder="••••••••" />
-                </div>
-              ))}
-              {passErr && <p style={{ fontSize: 12, color: "var(--red)", fontWeight: 600, padding: "8px 12px", background: "var(--red-bg)", borderRadius: 8 }}>{passErr}</p>}
-            </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
-              <button className="btn btn--outline" style={{ flex: 1 }} onClick={() => setShowChangePass(false)} disabled={passSaving}>Bekor</button>
-              <button className="btn btn--primary" style={{ flex: 1 }} onClick={handleChangePass} disabled={passSaving}>{passSaving ? "Saqlanmoqda..." : "Saqlash"}</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {parolOynasi}
     </aside>
   );
 }

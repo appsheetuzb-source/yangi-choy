@@ -12,6 +12,8 @@ import { xaridFoizi, foizMatn, qatorFoizi } from "@/lib/chegirma";
 import { blokdagiDona, blokMosla, blokYukla, blokSaqla, blokTahrir, blokMatn } from "@/lib/blok";
 import { fmtSon } from "@/lib/birlik";
 import { matnEni } from "@/lib/matn-eni";
+import { belgiYoz, ozgarganlar } from "@/lib/belgi";
+import { eskirganlari, savatAlmashtir, savatOqi, savatTekshir, type Urinish } from "@/lib/savat-yoz";
 
 interface Xarid {
   Xarid_ID: string; Sana: string; Sotuv_Raqami: string;
@@ -169,6 +171,8 @@ export default function XaridDetailPage() {
   const [editIzoh, setEditIzoh]             = useState("");
   const [editSana, setEditSana]             = useState("");   // ISO (YYYY-MM-DD)
   const [editSavat, setEditSavat]           = useState<SavatItem[]>([]);
+  const [editAsl, setEditAsl]               = useState<XaridSavat[]>([]);   // oyna ochilgandagi savat
+  const urinish = useRef<Urinish>(new Map());   // shu oynadan boshlanib uzilib qolgan saqlash (lib/savat-yoz.ts)
   const [editSaving, setEditSaving]         = useState(false);
 
   const [isAddMode, setIsAddMode] = useState(false);
@@ -229,6 +233,8 @@ export default function XaridDetailPage() {
     setEditTaminotchi(xarid.Taminotchi_ID);
     setEditIzoh(xarid.Izoh || "");
     setEditSana(sanaToIso(xarid.Sana));
+    setEditAsl(savat);
+    urinish.current = new Map();
     setEditSavat(savat.map(s => ({ id: uid(), Mahsulot_ID: s.Mahsulot_ID, Soni: s.Soni, Narxi: s.Narxi, Narx_som: s.Narx_som, Foiz: qatorFoizi(s) > 0 ? String(qatorFoizi(s)) : "", ...blokYukla(s.Soni, s.Blok, mMap[s.Mahsulot_ID]) })));
     setEditOpen(true);
   }
@@ -273,18 +279,20 @@ export default function XaridDetailPage() {
         }
       } else {
         // Tahrirlash — xarid ma'lumotlarini yangilash + savatni to'liq almashtirish
-        await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sheet: "Xarid", idColumn: "Xarid_ID", idValue: xarid.Xarid_ID,
-            row: { ...xarid, Taminotchi_ID: editTaminotchi, Izoh: editIzoh, Sana: sana, Yil: y, Oy: mo.replace(/^0/, "") } }) });
-        for (const s of savat) {
-          await fetch("/api/sheets", { method: "DELETE", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sheet: "Xarid_Savat", idColumn: "X_Savat", idValue: s.X_Savat }) });
+        const bazada = await savatTekshir("Xarid_ID", xarid.Xarid_ID, [{ sheet: "Xarid_Savat", idColumn: "X_Savat", ochilgandagi: editAsl }],
+          urinish.current, () => { afterWrite("Xarid"); loadData(true); });
+        if (!bazada) return;
+        // Faqat o'zgargan maydonlar — oyna ochiq turganda boshqa foydalanuvchi qo'ygan akt belgisi qaytib ketmasin.
+        // Sana doim: pastda savat qatorlari ham shu sanaga qayta yoziladi. Xaridning o'zi saqlanmasa — savatga ham tegilmaydi
+        if (!await belgiYoz("Xarid", "Xarid_ID", xarid.Xarid_ID,
+          { ...ozgarganlar<Xarid>(xarid, { Taminotchi_ID: editTaminotchi, Izoh: editIzoh }), Sana: sana, Yil: y, Oy: mo.replace(/^0/, "") } as Record<string, string>)) {
+          alert("Xarid saqlanmadi — qayta urinib ko'ring."); return;
         }
+        const qatorlar: Record<string, string>[] = [];
         for (let i = 0; i < editSavat.length; i++) {
           const r = editSavat[i]; if (!r.Mahsulot_ID || !r.Soni) continue;
           const m = mMap[r.Mahsulot_ID];
-          await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sheet: "Xarid_Savat", row: {
+          qatorlar.push({
               X_Savat: uid(), Yil: y, Oy: mo.replace(/^0/, ""), Sana: sana,
               Raqam: String(i + 1), Xarid_ID: xarid.Xarid_ID, Ombor_ID: m?.Ombor_ID || "",
               Mahsulot_ID: r.Mahsulot_ID, Soni: r.Soni, Blok: blokSaqla(r), Narxi: r.Narxi, Narx_som: r.Narx_som,
@@ -298,8 +306,10 @@ export default function XaridDetailPage() {
                 Summa_Som: String(num(r.Soni) * num(r.Narx_som) * k),
               }; })(),
               Vaqt: sana,
-            } }) });
+          });
         }
+        const yozildi = await savatAlmashtir([{ sheet: "Xarid_Savat", idColumn: "X_Savat", eski: bazada[0], yangi: qatorlar }], urinish.current);
+        if (!yozildi) { afterWrite("Xarid"); alert("Saqlash oxiriga yetmadi — oynani yopmasdan «Saqlash» tugmasini yana bosing."); return; }
       }
       afterWrite("Xarid");
       afterWrite("Xarid_Savat");
@@ -323,15 +333,11 @@ export default function XaridDetailPage() {
     if (!editRowItem || !xarid) return;
     setEditRowSaving(true);
     try {
-      const [, mo, y] = xarid.Sana.split(".");
-      await fetch("/api/sheets", { method: "DELETE", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "Xarid_Savat", idColumn: "X_Savat", idValue: editRowItem.X_Savat }) });
-      await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "Xarid_Savat", row: {
-          X_Savat: uid(), Yil: y, Oy: mo.replace(/^0/, ""), Sana: xarid.Sana,
-          Xarid_ID: xarid.Xarid_ID,
+      // Qator JOYIDA tuzatiladi (o'chirib qayta qo'shilmaydi): shu orada boshqa foydalanuvchi savatni qayta saqlagan bo'lsa,
+      // eskisi o'chmay, mahsulot ikki marta yozilib qolardi
+      const eskirgan = await eskirganlari("Xarid_Savat", "X_Savat", "X_Savat", [editRowItem]);
+      const yangi: Record<string, string> = {
           Ombor_ID: editRowItem.Ombor_ID || mMap[editRowItem.Mahsulot_ID]?.Ombor_ID || "",
-          Mahsulot_ID: editRowItem.Mahsulot_ID,
           Soni: editRowSoni, Blok: blokTahrir(editRowItem, editRowSoni, editRowItem.Mahsulot_ID, mMap[editRowItem.Mahsulot_ID]),
           Narxi: editRowNarxi, Narx_som: editRowNarxSom,
           // Qatorning o'z chegirmasi saqlanadi va summalarga qo'llanadi
@@ -342,9 +348,12 @@ export default function XaridDetailPage() {
             Jami_Summa: String(num(editRowSoni) * num(editRowNarxi) * k),
             Summa_Som: String(num(editRowSoni) * num(editRowNarxSom) * k),
           }; })(),
-          Vaqt: xarid.Sana,
-        } }) });
+      };
+      const saqlandi = eskirgan?.length === 0 && await belgiYoz("Xarid_Savat", "X_Savat", editRowItem.X_Savat, yangi);
       afterWrite("Xarid_Savat");
+      if (eskirgan?.length) setEditRowItem(null);   // tahrir yopiladi — boshqa odam qo'ygan son ko'rinsin
+      if (!saqlandi) { afterWrite("Xarid"); loadData(true); alert("Saqlanmadi — sahifa yangilandi. Mahsulotni tekshirib, qayta urinib ko'ring."); return; }
+      setSavat(p => p.map(r => r.X_Savat === editRowItem.X_Savat ? { ...r, ...yangi } : r));
       setEditRowItem(null);
       setTimeout(() => loadData(true), 600);
     } finally { setEditRowSaving(false); }
@@ -364,9 +373,10 @@ export default function XaridDetailPage() {
     if (!xarid) return;
     setDeleting(true);
     try {
-      for (const s of savat) {
-        await fetch("/api/sheets", { method: "DELETE", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sheet: "Xarid_Savat", idColumn: "X_Savat", idValue: s.X_Savat }) });
+      // Savat ekrandan emas, bazadan o'qiladi: shu orada qo'shilgan mahsulot egasiz qolib ketmasin. O'chmasa — xaridning o'zi ham qoladi
+      const savati = await savatOqi("Xarid_Savat", "Xarid_ID", xarid.Xarid_ID);
+      if (!savati || !await savatAlmashtir([{ sheet: "Xarid_Savat", idColumn: "X_Savat", eski: savati, yangi: [] }])) {
+        alert("Xarid o'chirilmadi — internet aloqasini tekshirib, qayta urinib ko'ring."); return;
       }
       await fetch("/api/sheets", { method: "DELETE", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sheet: "Xarid", idColumn: "Xarid_ID", idValue: xarid.Xarid_ID }) });
@@ -376,21 +386,8 @@ export default function XaridDetailPage() {
     } finally { setDeleting(false); }
   }
 
-  const [togglingAkt, setTogglingAkt] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => { const c = () => setIsMobile(window.innerWidth < 768); c(); window.addEventListener("resize", c); return () => window.removeEventListener("resize", c); }, []);
-
-  async function toggleAkt() {
-    if (!xarid) return;
-    setTogglingAkt(true);
-    const newVal = isHa ? "False" : "True";
-    await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sheet: "Xarid", idColumn: "Xarid_ID", idValue: xarid.Xarid_ID,
-        row: { ...xarid, Akt_sverka: newVal } }) });
-    afterWrite("Xarid");
-    setXarid(prev => prev ? { ...prev, Akt_sverka: newVal } : prev);
-    setTogglingAkt(false);
-  }
 
   const tItems = useMemo(() => taminotchilar.map(t => ({ id: t.Taminotchi_ID, label: t.Ism })), [taminotchilar]);
   const mItems = useMemo(() => mahsulotlar.map(m => ({ id: m.Mahsulot_ID, label: m.Nomi })), [mahsulotlar]);
@@ -434,18 +431,22 @@ export default function XaridDetailPage() {
     const k = bor ? 1 - f / 100 : 1;
     const s15 = (n: number) => String(Number(n.toPrecision(15)));
     try {
-      for (const r of savat) {
-        await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sheet: "Xarid_Savat", idColumn: "X_Savat", idValue: r.X_Savat, row: {
-            ...r,
+      // Soni va narxi ekrandan emas, BAZADAN olinadi va faqat chegirma ustunlari yoziladi: sahifa ochiq turganda boshqa foydalanuvchi
+      // tuzatgan son yoki narx eskisiga qaytib ketmaydi
+      const savati = await savatOqi("Xarid_Savat", "Xarid_ID", xarid.Xarid_ID);
+      let yozildi = !!savati;
+      for (const r of savati || []) {
+        yozildi = await belgiYoz("Xarid_Savat", "X_Savat", r.X_Savat, {
             Foiz: bor ? String(f) : "",
             Foizli_narx: bor ? s15(num(r.Narx_som) * k) : "0",
             Foizli_narx_dollar: bor ? s15(num(r.Narxi) * k) : r.Narxi,
             Jami_Summa: s15(num(r.Soni) * num(r.Narxi) * k),
             Summa_Som: s15(num(r.Soni) * num(r.Narx_som) * k),
-          } }) });
+        });
+        if (!yozildi) break;
       }
       afterWrite("Xarid_Savat");
+      if (!yozildi) { alert("Chegirma to'liq saqlanmadi — internet aloqasini tekshirib, «Saqlash»ni yana bosing."); return; }
       setChegOpen(false);
       setTimeout(() => loadData(true), 800);
     } finally { setChegSaving(false); }
@@ -496,7 +497,6 @@ export default function XaridDetailPage() {
   // Qaytarish formasi FAQAT nomi butunlay yo'qolganda kerak (eski qattiq o'chirish).
   // Yumshoq o'chirilganda nom saqlanib qolgan — Firma sahifasidan bir bosishda tiklanadi.
   const tNomiYoq = nomiYoqolgan(xarid.Taminotchi_ID, tMap[xarid.Taminotchi_ID]);
-  const isHa  = xarid.Akt_sverka === "True" || xarid.Akt_sverka === "true";
   const raqam = xarid.Sotuv_Raqami || "—";
   // SONI ustuni: blok qatori bo'lsa eng uzun "1 blok + 1 dona = 25" BIR QATORGA sig'adigan kenglik (lib/matn-eni.ts)
   const xSoniW = Math.min(220, savat.reduce((w, r) => {
@@ -548,22 +548,23 @@ export default function XaridDetailPage() {
           <div onClick={() => router.push(`/taminotchi/${xarid.Taminotchi_ID}`)} style={{ gridColumn: isMobile ? "1 / -1" : undefined, background: "var(--white)", borderRadius: "var(--radius-xl)", boxShadow: "var(--shadow-sm)", padding: isMobile ? "16px 18px" : "20px 24px", cursor: "pointer" }}>
             <p style={{ fontSize: 10, fontWeight: 700, color: "var(--text-3)", letterSpacing: ".06em", marginBottom: 10 }}>TA&apos;MINOTCHI</p>
             <p style={{ fontSize: isMobile ? (tOchirilgan ? 15 : 17) : (tOchirilgan ? 17 : 20), fontWeight: 800, color: tOchirilgan ? "var(--text-3)" : "var(--primary)", fontStyle: tOchirilgan ? "italic" : "normal" }}>{tNomi}</p>
+            {/* Karta bosilsa firmaga o'tadi — ichidagi tugmalarda stopPropagation shart (aks holda oynasi ochilmay, sahifa almashib ketadi) */}
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
               <p style={{ fontSize: 12, color: "var(--text-3)" }}>{xarid.Sana}</p>
               {tNomiYoq && isAdmin && (
-                <button onClick={openQaytar}
+                <button onClick={e => { e.stopPropagation(); openQaytar(); }}
                   title="O'chirilgan ta'minotchi kartasini qaytarish — xaridlar va to'lovlar yana nomi bilan ko'rinadi"
                   style={{ fontSize: 11, fontWeight: 700, color: "var(--primary)", background: "var(--white)", border: "1px solid var(--primary)", padding: "2px 10px", borderRadius: 20, cursor: "pointer", whiteSpace: "nowrap" }}>
                   ↩ Qaytarish
                 </button>
               )}
               {xaridFoizi(savat) > 0 ? (
-                <button onClick={openCheg} title="Chegirmani o'zgartirish"
+                <button onClick={e => { e.stopPropagation(); openCheg(); }} title="Chegirmani o'zgartirish"
                   style={{ fontSize: 11.5, fontWeight: 800, color: "#b45309", background: "#fef3c7", border: "1.5px solid #f59e0b", padding: "2px 10px", borderRadius: 20, whiteSpace: "nowrap", cursor: "pointer" }}>
                   Chegirma −{foizMatn(xaridFoizi(savat))} ✎
                 </button>
               ) : (
-                <button onClick={openCheg} title="Bu xaridga chegirma qo'shish"
+                <button onClick={e => { e.stopPropagation(); openCheg(); }} title="Bu xaridga chegirma qo'shish"
                   style={{ fontSize: 11.5, fontWeight: 700, color: "var(--text-2)", background: "var(--white)", border: "1px dashed var(--border)", padding: "2px 10px", borderRadius: 20, whiteSpace: "nowrap", cursor: "pointer" }}>
                   + Chegirma
                 </button>

@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from "react";
 import { afterWrite } from "@/lib/sheet-cache";
 import { useScrollLock } from "@/lib/use-scroll-lock";
+import { ozgarganlar } from "@/lib/belgi";
 import { blokdagiDona } from "@/lib/blok";
 import { fmtSon } from "@/lib/birlik";
 
@@ -138,17 +139,18 @@ export default function ProductDrawer({ open, onClose, omborlar, editTarget = nu
       ? { ...formData, Blokdagi_dona: bn ? String(bn) : "" }
       : formData;
     try {
-      if (editTarget) {
-        await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sheet: "Mahsulot", idColumn: "Mahsulot_ID", idValue: editTarget.Mahsulot_ID, row }) });
-      } else {
-        await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sheet: "Mahsulot", row }) });
-      }
+      const res = editTarget
+        ? await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sheet: "Mahsulot", idColumn: "Mahsulot_ID", idValue: editTarget.Mahsulot_ID, row: ozgarganlar(editTarget, row) }) })
+        : await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sheet: "Mahsulot", row }) });
+      // Saqlanmasa — oyna ochiq qoladi (saqlanmagan mahsulot ro'yxatda yoki savatda saqlangandek ko'rinmasin)
+      if (!res.ok) { alert("Mahsulot saqlanmadi — qayta urinib ko'ring"); return; }
       afterWrite("Mahsulot");
       onSaved(row);
       onClose();
-    } finally { setSaving(false); }
+    } catch { alert("Mahsulot saqlanmadi — tarmoq xatosi"); }
+    finally { setSaving(false); }
   }
 
   if (!open) return null;

@@ -16,6 +16,7 @@ import { useRouter } from "next/navigation";
 import { tolovXabari, tolovTahrirSarlavhasi, tolovOlibTashlandiXabari } from "@/lib/telegram-xabar";
 import { AYIRBOSHLASH, ayirboshlashmi } from "@/lib/mijoz-ledger";
 import { qidiruvMos } from "@/lib/qidiruv";
+import { belgiHa, belgiYoz, tolovOzgarishi } from "@/lib/belgi";
 
 // Bu sahifadagi (Pul ayirish) forma hisoblari HAR DOIM foydalanuvchining o'ziga
 // biriktirilgan kassalar bilan cheklanadi — Admin ham faqat o'z kassasini ko'radi
@@ -209,7 +210,7 @@ const TolovList = memo(function TolovList({
         const somVal = num(t.Som), dollarVal = num(t.Dollar);
         const jamiSom = num(t.Summa), jamiUsd = num(t.Summa_dollar);
         const sRaqam = t.Sotuv_ID ? sotuvRaqamMap[t.Sotuv_ID] : null;
-        const isHa = t.Check === "True" || t.Check === "true";
+        const isHa = belgiHa(t.Check);
         const showDate = idx === 0 || (!!filtered[idx-1] && filtered[idx-1].Sana !== t.Sana);
         return (
           <div key={t.Tolov_ID || idx}>
@@ -251,10 +252,10 @@ const TolovList = memo(function TolovList({
             )}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, gap: 8 }}>
               {t.Izoh ? <p style={{ fontSize: 12, color: "var(--text-2)", fontStyle: "italic", flex: 1 }}>{t.Izoh}</p> : <span/>}
-              <div style={{ display: "inline-flex", borderRadius: 20, overflow: "hidden", border: "1.5px solid var(--border)", flexShrink: 0, opacity: togglingId === t.Tolov_ID ? 0.5 : 1, pointerEvents: togglingId === t.Tolov_ID ? "none" : "auto" }}>
-                <button onClick={e => { e.stopPropagation(); if (!isHa) onToggle(t); }}
+              <div onClick={e => e.stopPropagation()} style={{ display: "inline-flex", borderRadius: 20, overflow: "hidden", border: "1.5px solid var(--border)", flexShrink: 0, opacity: togglingId === t.Tolov_ID ? 0.5 : 1 }}>
+                <button onClick={() => !isHa && onToggle(t)} disabled={togglingId === t.Tolov_ID}
                   style={{ padding: "5px 12px", fontSize: 12, fontWeight: 700, border: "none", borderRight: "1.5px solid var(--border)", cursor: isHa ? "default" : "pointer", background: isHa ? "#16a34a" : "var(--white)", color: isHa ? "#fff" : "var(--text-3)" }}>Ha</button>
-                <button onClick={e => { e.stopPropagation(); if (isHa) onToggle(t); }}
+                <button onClick={() => isHa && onToggle(t)} disabled={togglingId === t.Tolov_ID}
                   style={{ padding: "5px 12px", fontSize: 12, fontWeight: 700, border: "none", cursor: isHa ? "pointer" : "default", background: !isHa ? "#ef4444" : "var(--white)", color: !isHa ? "#fff" : "var(--text-3)" }}>Yo&apos;q</button>
               </div>
             </div>
@@ -272,7 +273,7 @@ const TolovList = memo(function TolovList({
         const jamiUsd = num(t.Summa_dollar), jamiSom = num(t.Summa);
         const kurs = num(t.Dollar_Kursi);
         const sRaqam = t.Sotuv_ID ? sotuvRaqamMap[t.Sotuv_ID] : null;
-        const isHa = t.Check === "True" || t.Check === "true";
+        const isHa = belgiHa(t.Check);
         const rowBg = isHa ? "#dcfce7" : "#fee2e2";
         const rowHover = isHa ? "#bbf7d0" : "#fecaca";
         const showDate = idx === 0 || (!!filtered[idx-1] && filtered[idx-1].Sana !== t.Sana);
@@ -302,10 +303,10 @@ const TolovList = memo(function TolovList({
             <span style={{ fontSize: 13, fontWeight: 700, color: jamiUsd ? "#2563eb" : "var(--text-3)" }}>{jamiUsd ? fmtUsd(jamiUsd) : "—"}</span>
             <span style={{ fontSize: 13, fontWeight: 700, color: jamiSom ? "var(--text)" : "var(--text-3)" }}>{jamiSom ? jamiSom.toLocaleString("ru-RU") : "—"}</span>
             <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.Izoh || "—"}</span>
-            <div onClick={e => e.stopPropagation()} style={{ display: "inline-flex", borderRadius: 20, overflow: "hidden", border: "1.5px solid var(--border)", opacity: togglingId === t.Tolov_ID ? 0.5 : 1, pointerEvents: togglingId === t.Tolov_ID ? "none" : "auto" }}>
-              <button onClick={() => !isHa && onToggle(t)}
+            <div onClick={e => e.stopPropagation()} style={{ display: "inline-flex", borderRadius: 20, overflow: "hidden", border: "1.5px solid var(--border)", opacity: togglingId === t.Tolov_ID ? 0.5 : 1 }}>
+              <button onClick={() => !isHa && onToggle(t)} disabled={togglingId === t.Tolov_ID}
                 style={{ padding: "4px 10px", fontSize: 11, fontWeight: 700, border: "none", borderRight: "1.5px solid var(--border)", cursor: isHa ? "default" : "pointer", background: isHa ? "#16a34a" : "var(--white)", color: isHa ? "#fff" : "var(--text-3)" }}>Ha</button>
-              <button onClick={() => isHa && onToggle(t)}
+              <button onClick={() => isHa && onToggle(t)} disabled={togglingId === t.Tolov_ID}
                 style={{ padding: "4px 10px", fontSize: 11, fontWeight: 700, border: "none", cursor: isHa ? "pointer" : "default", background: !isHa ? "#ef4444" : "var(--white)", color: !isHa ? "#fff" : "var(--text-3)" }}>Yo&apos;q</button>
             </div>
             <div style={{ display: "flex", gap: 4 }} onClick={e => e.stopPropagation()}>
@@ -459,12 +460,10 @@ export default function SotuvTolovPage() {
 
   const toggleAkt = useCallback(async (t: STolov) => {
     setTogglingId(t.Tolov_ID);
-    const newVal = (t.Check === "True" || t.Check === "true") ? "False" : "True";
-    // Faqat belgi yoziladi: ekran eskirgan bo'lsa butun qator bilan boshqa o'zgarishlar (mijoz, summa) qaytib ketardi
-    await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sheet: "S_tolov", idColumn: "Tolov_ID", idValue: t.Tolov_ID, row: { Check: newVal } }) });
+    const newVal = belgiHa(t.Check) ? "False" : "True";
+    const saqlandi = await belgiYoz("S_tolov", "Tolov_ID", t.Tolov_ID, { Check: newVal });
     afterWrite("S_tolov");
-    setTolovlar(p => p.map(r => r.Tolov_ID === t.Tolov_ID ? { ...r, Check: newVal } : r));
+    if (saqlandi) setTolovlar(p => p.map(r => r.Tolov_ID === t.Tolov_ID ? { ...r, Check: newVal } : r));
     setTogglingId(null);
   }, []);
 
@@ -672,18 +671,20 @@ export default function SotuvTolovPage() {
     const mijozId = editMijoz || eskiMijoz;
     const mijozAlmashdi = mijozId !== eskiMijoz;
     try {
-      // Bazaga FAQAT oynadagi maydonlar yoziladi, mijoz va sotuv esa almashgan bo'lsagina: ekran ochiq turganda boshqa
-      // foydalanuvchi shu to'lovning mijozini yoki akt belgisini o'zgartirgan bo'lsa, eskisi bilan bosib ketilmaydi
+      // Bazaga FAQAT o'zgartirilgan maydonlar yoziladi: ekran ochiq turganda boshqa foydalanuvchi shu to'lovning
+      // summasini, mijozini yoki akt belgisini o'zgartirgan bo'lsa, eskisi bilan bosib ketilmaydi
       const ozgarish: Partial<STolov> = {
         // Akt sverka belgisi avvalgi mijoz bilan solishtirilgani — yangi mijozda boshidan (yangi to'lovdagidek)
         ...(mijozAlmashdi ? { Mijoz_ID: mijozId, Check: "False" } : {}),
         ...(editSotuvId !== (editTarget.Sotuv_ID || "") ? { Sotuv_ID: editSotuvId } : {}),
-        Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy, Valyuta: isSom ? "So'm" : "Dollar", Turi: editTuri,
-        Som: String(somVal), Dollar: String(usdVal),
-        Summa: summa, Summa_dollar: summaDollar,
-        Dollar_Kursi: editKurs, Izoh: editIzohV,
-        Gazna_ID: editGazna, Gazna_dollar_ID: editGaznaDollar,
-        Vaqt: editVaqt || editTarget.Vaqt,
+        ...tolovOzgarishi<STolov>(editTarget, {
+          Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy, Valyuta: isSom ? "So'm" : "Dollar", Turi: editTuri,
+          Som: String(somVal), Dollar: String(usdVal),
+          Summa: summa, Summa_dollar: summaDollar,
+          Dollar_Kursi: editKurs, Izoh: editIzohV,
+          Gazna_ID: editGazna, Gazna_dollar_ID: editGaznaDollar,
+          Vaqt: editVaqt || editTarget.Vaqt,
+        }),
       };
       // Saqlangach ro'yxatda darhol aynan shu ko'rinadi (pastda)
       const yangiRow: STolov = { ...editTarget, ...ozgarish };
@@ -706,7 +707,7 @@ export default function SotuvTolovPage() {
       // Avvalgi mijozning chatidagi oxirgi qoldiq endi noto'g'ri — unga ham hozirgisi yuboriladi (o'z agentining chatiga)
       if (mijozAlmashdi && mijozNameMap[eskiMijoz]) void tolovOlibTashlandiXabari({
         mijozId: eskiMijoz, mijozNomi: mijozNameMap[eskiMijoz], sana: editTarget.Sana, vaqt: editTarget.Vaqt,
-        somVal: num(editTarget.Som), usdVal: num(editTarget.Dollar), agent: agenti(eskiMijoz),
+        somVal: num(editTarget.Som), usdVal: num(editTarget.Dollar), tolovId: "Som" in ozgarish ? "" : editTarget.Tolov_ID, agent: agenti(eskiMijoz),
       });
 
       // Eski to'lov eski mijozga qaytariladi, yangisi yangi mijozdan ayiriladi (mijoz almashmagan bo'lsa — bitta yozuv)
@@ -728,7 +729,7 @@ export default function SotuvTolovPage() {
       // Jim yangilash kelguncha eski qator qolsa, shu oraliqdagi qayta tahrir eski qiymatlardan boshlanardi —
       // saqlangan qator darhol qo'yiladi
       setTolovlar(p => p.map(r => r.Tolov_ID === yangiRow.Tolov_ID ? yangiRow : r));
-      setEditTarget(null);
+      setEditTarget(p => p?.Tolov_ID === editTarget.Tolov_ID ? null : p);   // shu orada ochilgan boshqa to'lov oynasi yopilmasin
       // Bazadan jim yangilanadi — ro'yxat ekrandan olinmaydi, skroll joyi saqlashdan oldingidek qoladi
       setTimeout(() => loadData(true), 800);
     } catch (e) {

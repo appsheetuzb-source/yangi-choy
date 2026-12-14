@@ -30,7 +30,35 @@ function filterKey(range: string, column: string, values: string[]) {
   return `${cacheKey(range)}__where__${cacheKey(column)}__${encodedValues}`;
 }
 
+// Har yozuvda ortadi. So'rov yo'lda turganda shu jadvalga yozilgan bo'lsa, u olib kelgan (yozuvdan OLDINGI) qatorlar keshga
+// qo'yilmaydi — aks holda hozirgina qo'yilgan belgi boshqa sahifadan qaytilganda yarim soatgacha eskisi bo'lib turardi.
+const YOZUV: Record<string, number> = {};
+const yozuvi = (range: string) => YOZUV[cacheKey(range)] || 0;
+function yozildi(range: string) {
+  const base = cacheKey(range);
+  YOZUV[base] = (YOZUV[base] || 0) + 1;
+  // Keyingi o'qish ham yozuvdan oldin ketgan so'rovga qo'shilib olmasin — yangisi yuboriladi
+  for (const key of Object.keys(pending)) {
+    if (key === base || key.startsWith(`${base}__where__`)) delete pending[key];
+  }
+}
+
+// Shu ekranda hozirgina yozilgan ustunlar (lib/belgi.ts belgiYoz). Sahifa jim yangilanayotganda bosilgan «Ha» belgisi undan
+// OLDIN yuborilgan so'rovning javobi bilan yana «Yo'q» bo'lib qolmasin: javobdagi o'sha qatorga yozilgan qiymat qo'yiladi.
+interface YangiUstun { ts: number; idColumn: string; idValue: string; ustunlar: Record<string, string>; }
+const YANGI: Record<string, YangiUstun[]> = {};
+export function ustunYozildi(range: string, idColumn: string, idValue: string, ustunlar: Record<string, string>) {
+  const key = cacheKey(range), ts = Date.now();
+  YANGI[key] = [...(YANGI[key] || []).filter((y) => ts - y.ts < 5 * 60_000), { ts, idColumn, idValue, ustunlar }];
+}
+function yangisiBilan(range: string, data: SheetData, boshlandi: number): SheetData {
+  const yangi = (YANGI[cacheKey(range)] || []).filter((y) => y.ts >= boshlandi);
+  if (!yangi.length || !Array.isArray(data.data)) return data;
+  return { ...data, data: data.data.map((r) => yangi.reduce((q, y) => (String(q[y.idColumn]) === y.idValue ? { ...q, ...y.ustunlar } : q), r)) };
+}
+
 function deleteRangeCache(range: string) {
+  yozildi(range);
   const base = cacheKey(range);
   for (const key of Object.keys(STORE)) {
     if (key === base || key.startsWith(`${base}__where__`)) delete STORE[key];
@@ -88,6 +116,7 @@ function fetchRangesNow(ranges: string[]): Record<string, Promise<SheetData>> {
     }
   }
   if (toFetch.length > 0) {
+    const boshlandi = Date.now(), boshida = toFetch.map(yozuvi);
     const batchP = (async (): Promise<Record<string, SheetData>> => {
       const url = toFetch.length === 1
         ? `/api/sheets?range=${encodeURIComponent(toFetch[0])}`
@@ -97,17 +126,18 @@ function fetchRangesNow(ranges: string[]): Record<string, Promise<SheetData>> {
       const results: Record<string, SheetData> = toFetch.length === 1
         ? { [toFetch[0]]: json as SheetData }
         : ((json.results || {}) as Record<string, SheetData>);
-      for (const r of toFetch) {
-        const data = results[r] || { headers: [], data: [] };
-        if (data.headers?.length > 0) setCachedSheet(r, data);
-      }
+      toFetch.forEach((r, i) => {
+        const data = yangisiBilan(r, results[r] || { headers: [], data: [] }, boshlandi);
+        results[r] = data;
+        if (data.headers?.length > 0 && yozuvi(r) === boshida[i]) setCachedSheet(r, data);
+      });
       return results;
     })();
     for (const r of toFetch) {
       const key = cacheKey(r);
-      const p = batchP
+      const p: Promise<SheetData> = batchP
         .then((results) => results[r] || { headers: [], data: [] })
-        .finally(() => { delete pending[key]; });
+        .finally(() => { if (pending[key] === p) delete pending[key]; });
       pending[key] = p;
       for (const alias of queuedAliases[key] || [r]) result[alias] = p;
     }
@@ -155,15 +185,17 @@ export async function fetchSheetWhere(range: string, column: string, value: stri
   const a = ageOfKey(key);
   if (a < FRESH) return cachedDataByKey(key)!;
   if (!(key in pending)) {
-    pending[key] = (async () => {
+    const boshlandi = Date.now(), boshida = yozuvi(range);
+    const p: Promise<SheetData> = (async () => {
       const params = new URLSearchParams({ range, filterColumn: column });
       if (values.length === 1) params.set("filterValue", values[0]);
       else params.set("filterValues", values.join(","));
       const res = await fetch(`/api/sheets?${params.toString()}`, { cache: "no-store" });
-      const data = await res.json() as SheetData;
-      if (data.headers?.length > 0) STORE[key] = { data, ts: Date.now() };
+      const data = yangisiBilan(range, await res.json() as SheetData, boshlandi);
+      if (data.headers?.length > 0 && yozuvi(range) === boshida) STORE[key] = { data, ts: Date.now() };
       return data;
-    })().finally(() => { delete pending[key]; });
+    })().finally(() => { if (pending[key] === p) delete pending[key]; });
+    pending[key] = p;
   }
   if (a < STALE) return cachedDataByKey(key)!;
   return pending[key];
@@ -196,6 +228,7 @@ export function afterWrite(sheetName: string) {
 }
 
 function deleteFilteredKeys(range: string) {
+  yozildi(range);
   const base = cacheKey(range);
   for (const key of Object.keys(STORE)) {
     if (key.startsWith(`${base}__where__`)) delete STORE[key];

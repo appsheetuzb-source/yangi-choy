@@ -22,11 +22,15 @@ function cacheGet(sheetName: string) {
   if (entry && Date.now() - entry.ts < CACHE_TTL) return entry.data;
   return null;
 }
-function cacheSet(sheetName: string, data: unknown) {
-  _cache[sheetCacheKey(sheetName)] = { data, ts: Date.now() };
+// Jadvalga yozuvlar soni: o'qish davomida yozilgan bo'lsa, o'qilgan (yozuvdan OLDINGI) qatorlar keshga qo'yilmaydi — aks holda
+// hozirgina saqlangan belgi yoki mahsulotlar hammaga 5 daqiqagacha eskisi bo'lib ko'rinib turardi.
+const _yozuv: Record<string, number> = {};
+const yozuvi = (sheetName: string) => _yozuv[sheetCacheKey(sheetName)] || 0;
+function cacheSet(sheetName: string, data: unknown, boshida: number) {
+  if (yozuvi(sheetName) === boshida) _cache[sheetCacheKey(sheetName)] = { data, ts: Date.now() };
 }
 export function invalidateCache(sheetName?: string) {
-  if (sheetName) { delete _cache[sheetCacheKey(sheetName)]; }
+  if (sheetName) { const k = sheetCacheKey(sheetName); delete _cache[k]; _yozuv[k] = (_yozuv[k] || 0) + 1; }
   else { for (const k of Object.keys(_cache)) delete _cache[k]; }
 }
 // Yozuvdan KEYIN ham kesh tozalanadi: yozuv davom etayotganda parallel so'rov eski qatorni o'qib keshga
@@ -149,10 +153,11 @@ async function pgGetMultiple(ranges: string[]) {
     else missing.push(r);
   }
   if (missing.length) {
+    const boshida = missing.map(yozuvi);
     const parsed = await Promise.all(missing.map((r) => pgGetSheet(r)));
     missing.forEach((r, i) => {
       result[r] = parsed[i];
-      if (parsed[i].headers.length) cacheSet(r, parsed[i]);
+      if (parsed[i].headers.length) cacheSet(r, parsed[i], boshida[i]);
     });
   }
   return result;
@@ -317,7 +322,7 @@ export async function getMultipleSheets(ranges: string[]) {
   }
   if (missing.length === 0) return result;
 
-  const sheets = getSheetsClient();
+  const sheets = getSheetsClient(), boshida = missing.map(yozuvi);
   try {
     const resp = await sheets.spreadsheets.values.batchGet({
       spreadsheetId: SPREADSHEET_ID,
@@ -329,7 +334,7 @@ export async function getMultipleSheets(ranges: string[]) {
     missing.forEach((range, idx) => {
       const parsed = parseRows(valueRanges[idx]?.values as unknown[][]);
       result[range] = parsed;
-      if (parsed.headers.length > 0) cacheSet(range, parsed);
+      if (parsed.headers.length > 0) cacheSet(range, parsed, boshida[idx]);
     });
   } catch {
     missing.forEach(range => { if (!result[range]) result[range] = { headers: [], data: [] }; });
@@ -346,9 +351,10 @@ export async function getSheetData(range?: string) {
   const cached = cacheGet(fullRange);
   if (cached) return cached as { headers: string[]; data: Record<string, string>[] };
 
+  const boshida = yozuvi(fullRange);
   if (USE_POSTGRES) {
     const result = await pgGetSheet(fullRange);
-    if (result.headers.length > 0) cacheSet(fullRange, result);
+    if (result.headers.length > 0) cacheSet(fullRange, result, boshida);
     return result;
   }
 
@@ -366,7 +372,7 @@ export async function getSheetData(range?: string) {
   }
 
   const result = parseRows(response.data.values as unknown[][]);
-  if (result.headers.length > 0) cacheSet(fullRange, result);
+  if (result.headers.length > 0) cacheSet(fullRange, result, boshida);
   return result;
 }
 

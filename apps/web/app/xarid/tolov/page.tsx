@@ -16,6 +16,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ayirboshlashmi } from "@/lib/mijoz-ledger";
 import { qidiruvMos } from "@/lib/qidiruv";
+import { belgiHa, belgiYoz, tolovOzgarishi } from "@/lib/belgi";
 
 interface Gazna { Gazna_ID: string; Nomi: string; Turi: string; Shakli?: string; }
 
@@ -347,12 +348,10 @@ export default function XaridTolovPage() {
 
   async function toggleAkt(t: XTolov) {
     setTogglingId(t.X_Tolov_ID);
-    const newVal = (t.Check === "True" || t.Check === "true") ? "False" : "True";
-    await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sheet: "X_Tolov", idColumn: "X_Tolov_ID", idValue: t.X_Tolov_ID,
-        row: { ...t, Check: newVal } }) });
+    const newVal = belgiHa(t.Check) ? "False" : "True";
+    const saqlandi = await belgiYoz("X_Tolov", "X_Tolov_ID", t.X_Tolov_ID, { Check: newVal });
     afterWrite("X_Tolov");
-    setTolovlar(p => p.map(r => r.X_Tolov_ID === t.X_Tolov_ID ? { ...r, Check: newVal } : r));
+    if (saqlandi) setTolovlar(p => p.map(r => r.X_Tolov_ID === t.X_Tolov_ID ? { ...r, Check: newVal } : r));
     setTogglingId(null);
   }
 
@@ -404,7 +403,7 @@ export default function XaridTolovPage() {
     const summaDollar = !isSom ? String(usdVal + (kurs > 0 ? somVal / kurs : 0)) : "";
     const valyuta     = isSom ? "So'm" : "Dollar";
     try {
-      await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
+      const saveRes = await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sheet: "X_Tolov", row: {
           X_Tolov_ID: uid(), Taminotchi_ID: addT, Xarid_ID: "",
           Yil: yil, Oy: oy, Sana: sana, Valyuta: valyuta, Turi: addTuri,
@@ -413,6 +412,8 @@ export default function XaridTolovPage() {
           Dollar_Kursi: addKurs, Izoh: addIzoh, Vaqt: vaqt, Qoshdi: "", Check: "False",
           Gazna_ID: addGazna, Gazna_dollar_ID: addGaznaDollar,
         } }) });
+      // Saqlanmasa — oyna ochiq qoladi, firmaga «TO'LOV UCHUN RAHMAT!» xabari ketmaydi
+      if (!saveRes.ok) { const je = await saveRes.json().catch(() => ({})); throw new Error(je.error || "Server bilan bog'lanishda xatolik"); }
       localStorage.setItem("dollar_kurs", addKurs);
       const taminotchiA = taminotchilar.find(t => t.Taminotchi_ID === addT);
       if (taminotchiA) {
@@ -447,6 +448,8 @@ export default function XaridTolovPage() {
       afterWrite("Taminotchi");
       setAddOpen(false);
       setTimeout(() => loadData(true), 800);  // jim — skroll joyi o'zgarmaydi
+    } catch (e) {
+      alert("To'lov saqlanmadi: " + (e instanceof Error ? e.message : "noma'lum") + ".\nInternet aloqasini tekshirib, qayta urinib ko'ring.");
     } finally { setSaving(false); }
   }
 
@@ -509,19 +512,27 @@ export default function XaridTolovPage() {
     const summaDollar = !isSom ? String(usdVal + (kurs > 0 ? somVal / kurs : 0)) : "";
     const valyuta     = isSom ? "So'm" : "Dollar";
     const _sp = editSana ? isoToParts(editSana) : { sana: editTarget.Sana, oy: editTarget.Oy, yil: editTarget.Yil };
+    const eskiTid  = String(editTarget.Taminotchi_ID || "").trim();
+    const yangiTid = String(editT || "").trim();
     try {
-      await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "X_Tolov", idColumn: "X_Tolov_ID", idValue: editTarget.X_Tolov_ID,
-          row: { ...editTarget, Taminotchi_ID: editT, Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy, Valyuta: valyuta, Turi: editTuri,
-            Som: String(somVal), Dollar: String(usdVal),
-            Summa: summa, Summa_dollar: summaDollar,
-            Dollar_Kursi: editKurs, Izoh: editIzohV,
-            Gazna_ID: editGazna, Gazna_dollar_ID: editGaznaDollar,
-            Vaqt: editVaqt || editTarget.Vaqt,
-          } }) });
+      // Bazaga FAQAT o'zgartirilgan maydonlar yoziladi: ekran ochiq turganda boshqa foydalanuvchi shu to'lovning
+      // summasini, akt belgisini yoki ta'minotchisini o'zgartirgan bo'lsa, eskisi bilan bosib ketilmaydi
+      const ozgarish: Partial<XTolov> = {
+        ...(yangiTid !== eskiTid ? { Taminotchi_ID: editT } : {}),
+        ...tolovOzgarishi<XTolov>(editTarget, {
+          Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy, Valyuta: valyuta, Turi: editTuri,
+          Som: String(somVal), Dollar: String(usdVal),
+          Summa: summa, Summa_dollar: summaDollar,
+          Dollar_Kursi: editKurs, Izoh: editIzohV,
+          Gazna_ID: editGazna, Gazna_dollar_ID: editGaznaDollar,
+          Vaqt: editVaqt || editTarget.Vaqt,
+        }),
+      };
+      const putRes = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sheet: "X_Tolov", idColumn: "X_Tolov_ID", idValue: editTarget.X_Tolov_ID, row: ozgarish }) });
+      // Saqlanmasa — oyna ochiq qoladi, qoldiqlarga va Telegram'ga tegilmaydi
+      if (!putRes.ok) { const je = await putRes.json().catch(() => ({})); throw new Error(je.error || "Server bilan bog'lanishda xatolik"); }
       localStorage.setItem("dollar_kurs", editKurs);
-      const eskiTid  = String(editTarget.Taminotchi_ID || "").trim();
-      const yangiTid = String(editT || "").trim();
       const taminotchiEski  = taminotchilar.find(t => t.Taminotchi_ID === eskiTid);
       const taminotchiE     = taminotchilar.find(t => t.Taminotchi_ID === yangiTid) || taminotchiEski;
 
@@ -587,8 +598,12 @@ export default function XaridTolovPage() {
       } catch {}
       afterWrite("X_Tolov");
       afterWrite("Taminotchi");
-      setEditTarget(null);
+      // Jim yangilash kelguncha qayta tahrir eski qiymatlardan boshlanmasin — saqlangani ro'yxatga darhol qo'yiladi
+      setTolovlar(p => p.map(r => r.X_Tolov_ID === editTarget.X_Tolov_ID ? { ...r, ...ozgarish } : r));
+      setEditTarget(p => p?.X_Tolov_ID === editTarget.X_Tolov_ID ? null : p);   // shu orada ochilgan boshqa to'lov oynasi yopilmasin
       setTimeout(() => loadData(true), 800);  // jim — skroll joyi o'zgarmaydi
+    } catch (e) {
+      alert("O'zgarish saqlanmadi: " + (e instanceof Error ? e.message : "noma'lum") + ".\nInternet aloqasini tekshirib, qayta urinib ko'ring.");
     } finally { setEditSaving(false); }
   }
 
@@ -823,7 +838,7 @@ export default function XaridTolovPage() {
                     const jamiUsd  = num(t.Summa_dollar);
                     const jamiSom  = num(t.Summa);
                     const xRaqam   = t.Xarid_ID ? xMap[t.Xarid_ID] : null;
-                    const isHaMob  = t.Check === "True" || t.Check === "true";
+                    const isHaMob  = belgiHa(t.Check);
                     return (
                       <div key={t.X_Tolov_ID || idx}
                         onClick={() => router.push(`/xarid/tolov/${t.X_Tolov_ID}`)}
@@ -878,12 +893,12 @@ export default function XaridTolovPage() {
                           {t.Izoh
                             ? <p style={{ fontSize: 12, color: "var(--text-2)", fontStyle: "italic", flex: 1 }}>{t.Izoh}</p>
                             : <span/>}
-                          <div style={{ display: "inline-flex", borderRadius: 20, overflow: "hidden", border: "1.5px solid var(--border)", flexShrink: 0, opacity: togglingId === t.X_Tolov_ID ? 0.5 : 1, pointerEvents: togglingId === t.X_Tolov_ID ? "none" : "auto" }}>
-                            <button onClick={() => !isHaMob && toggleAkt(t)}
+                          <div onClick={e => e.stopPropagation()} style={{ display: "inline-flex", borderRadius: 20, overflow: "hidden", border: "1.5px solid var(--border)", flexShrink: 0, opacity: togglingId === t.X_Tolov_ID ? 0.5 : 1 }}>
+                            <button onClick={() => !isHaMob && toggleAkt(t)} disabled={togglingId === t.X_Tolov_ID}
                               style={{ padding: "5px 12px", fontSize: 12, fontWeight: 700, border: "none", borderRight: "1.5px solid var(--border)", cursor: isHaMob ? "default" : "pointer", background: isHaMob ? "#16a34a" : "var(--white)", color: isHaMob ? "#fff" : "var(--text-3)" }}>
                               Ha
                             </button>
-                            <button onClick={() => isHaMob && toggleAkt(t)}
+                            <button onClick={() => isHaMob && toggleAkt(t)} disabled={togglingId === t.X_Tolov_ID}
                               style={{ padding: "5px 12px", fontSize: 12, fontWeight: 700, border: "none", cursor: isHaMob ? "pointer" : "default", background: !isHaMob ? "#ef4444" : "var(--white)", color: !isHaMob ? "#fff" : "var(--text-3)" }}>
                               Yo&apos;q
                             </button>
@@ -904,7 +919,7 @@ export default function XaridTolovPage() {
                     const jamiSom   = num(t.Summa);
                     const kurs      = num(t.Dollar_Kursi);
                     const xRaqam   = t.Xarid_ID ? xMap[t.Xarid_ID] : null;
-                    const isHa      = t.Check === "True" || t.Check === "true";
+                    const isHa      = belgiHa(t.Check);
                     const rowBg     = isHa ? "#dcfce7" : "#fee2e2";
                     const rowHover  = isHa ? "#bbf7d0" : "#fecaca";
                     return (

@@ -1,12 +1,13 @@
 "use client";
 
 import { fetchSheet, fetchSheetWhere, afterWrite } from "@/lib/sheet-cache";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { birlikOf, miqdor3 } from "@/lib/birlik";
 import { useAuth } from "@/lib/AuthContext";
 import { userOmborIds, adminKabi } from "@/lib/auth";
 import OmborBiriktirilmagan from "@/components/OmborBiriktirilmagan";
+import { belgiYoz } from "@/lib/belgi";
 import { readOmbor2, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
 
 interface Mahsulot {
@@ -112,6 +113,7 @@ export default function MahsulotDetailPage() {
   const [loading, setLoading]         = useState(true);
   const [imgErr, setImgErr]     = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const yuborilganNarx = useRef<Partial<Record<PriceField, string | null>>>({});   // serverga oxirgi yuborilgan narx (javobi hali kelmagan bo'lishi mumkin); null — saqlangani noma'lum
   const [prices, setPrices]     = useState<Record<PriceField, string>>({
     Sotuv_som: "", Sotuv_dollar: "", Tan_som: "", Tan_dollar: "",
   });
@@ -289,17 +291,18 @@ export default function MahsulotDetailPage() {
 
   async function saveField(field: PriceField) {
     if (!mahsulot) return;
+    const yangi = prices[field];
+    // Maydonga shunchaki kirib chiqilsa hech narsa yozilmaydi. Narx o'zgargan bo'lsa FAQAT shu narx yoziladi —
+    // sahifa ochiq turganda boshqa foydalanuvchi o'zgartirgan narxlar eskisiga qaytib ketmaydi
+    const oxirgi = yuborilganNarx.current[field];
+    if (oxirgi !== null && yangi === (oxirgi ?? (mahsulot[field] || ""))) return;
+    yuborilganNarx.current[field] = yangi;
     setSaving(field);
-    const updated = { ...mahsulot, [field]: prices[field] };
-    try {
-      await fetch("/api/sheets", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "Mahsulot", idColumn: "Mahsulot_ID", idValue: mahsulot.Mahsulot_ID, row: updated }),
-      });
-      afterWrite("Mahsulot");
-      setMahsulot(updated);
-    } finally { setSaving(null); }
+    const saqlandi = await belgiYoz("Mahsulot", "Mahsulot_ID", mahsulot.Mahsulot_ID, { [field]: yangi });
+    afterWrite("Mahsulot");
+    if (saqlandi) setMahsulot(p => p && { ...p, [field]: yangi });
+    else if (yuborilganNarx.current[field] === yangi) yuborilganNarx.current[field] = null;   // saqlanmadi (yoki javobi yo'qoldi) — keyingi safar albatta yuboriladi
+    setSaving(null);
   }
 
   // View-ga moslash: Admin → GLOBAL (transferlar net-zero, balansga ta'sir qilmaydi);

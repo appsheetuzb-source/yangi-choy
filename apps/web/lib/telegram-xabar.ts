@@ -11,6 +11,7 @@
 //   • sotuv TASDIQLANGANDA ham xabar yuboriladi (qarzga aynan shu paytda qo'shiladi).
 
 import { mijozLedger, mijozLedgerMalumoti, ledgerNuqta, holatMatni } from "./mijoz-ledger";
+import { savatOqi } from "./savat-yoz";
 
 function num(v: unknown): number {
   return parseFloat(String(v ?? "0").replace(/\s/g, "").replace(",", ".")) || 0;
@@ -61,10 +62,14 @@ export async function tolovXabari(o: {
   let old = o.zaxira ? { som: o.zaxira.oldSom, usd: o.zaxira.oldUsd } : null;
   let yangi = o.zaxira ? { som: o.zaxira.yangiSom, usd: o.zaxira.yangiUsd } : null;
   let sana = o.sana, vaqt = o.vaqt, holat = "", agent = o.agent || "";
+  let { somVal, usdVal, summa, summaDollar, izoh } = o;
   let keyin: null | { som: number; usd: number; holat: string } = null;
   try {
     const d = await mijozLedgerMalumoti(o.mijozId);
     if (!agent) agent = String(d.mijoz?.Agent || "").trim();
+    // To'lovning o'zi ham bazadagidek: eskirgan ekrandan faqat izohi yoki mijozi tuzatilsa, boshqa foydalanuvchi to'g'rilagan summa qoladi
+    const t = d.tolovlar.find(x => String(x.Tolov_ID || "").trim() === o.tolovId);
+    if (t) { somVal = num(t.Som); usdVal = num(t.Dollar); summa = t.Summa || ""; summaDollar = t.Summa_dollar || ""; izoh = t.Izoh || ""; }
     const nq = ledgerNuqta(mijozLedger(d), "tolov", o.tolovId);
     if (nq) {
       old = { som: nq.op.oldSom, usd: nq.op.oldUsd };
@@ -84,10 +89,10 @@ export async function tolovXabari(o: {
       `📅 Ostatka(Dollar): ${nU(old.usd)}`,
     ] : []),
     ...(holat ? [`      ↳ ${holat} holatiga`] : []),
-    `💵 So'm: ${o.somVal > 0 ? nS(o.somVal) : "null"}`,
-    `💵 Dollar: ${o.usdVal > 0 ? nU(o.usdVal) : "null"}`,
-    `💵 Jami so'm: ${nS(num(o.summa))}`,
-    `💵 Jami dollar: ${nU(num(o.summaDollar))}`,
+    `💵 So'm: ${somVal > 0 ? nS(somVal) : "null"}`,
+    `💵 Dollar: ${usdVal > 0 ? nU(usdVal) : "null"}`,
+    `💵 Jami so'm: ${nS(num(summa))}`,
+    `💵 Jami dollar: ${nU(num(summaDollar))}`,
     ...(yangi ? [
       `💵 Qoldiq (so'm): ${nS(yangi.som)}`,
       `💵 Qoldiq ($): ${nU(yangi.usd)}`,
@@ -97,7 +102,7 @@ export async function tolovXabari(o: {
       `🔄 Hozirgi qoldiq ($): ${nU(keyin.usd)}`,
       `      ↳ ${keyin.holat} holatiga`,
     ] : []),
-    `📌 Izoh: ${o.izoh && o.izoh.trim() ? o.izoh : "null"}`,
+    `📌 Izoh: ${izoh && izoh.trim() ? izoh : "null"}`,
   ];
   telegramYubor(qatorlar.join("\n"), agent);
 }
@@ -114,11 +119,15 @@ export async function tolovOlibTashlandiXabari(o: {
   vaqt: string;
   somVal: number;
   usdVal: number;
+  /** Summasi shu tahrirda o'zgartirilmagan to'lov: summa bazadagi qatordan olinadi (boshqa foydalanuvchi to'g'rilagan bo'lishi mumkin) */
+  tolovId?: string;
   /** Bo'sh bo'lsa mijozning agenti olinadi */
   agent?: string;
 }): Promise<void> {
-  let agent = o.agent || "", qoldiq: string[] = [];
+  let { somVal, usdVal } = o, agent = o.agent || "", qoldiq: string[] = [];
   try {
+    const t = o.tolovId ? (await savatOqi("S_tolov", "Tolov_ID", o.tolovId))?.[0] : null;
+    if (t) { somVal = num(t.Som); usdVal = num(t.Dollar); }
     const d = await mijozLedgerMalumoti(o.mijozId);
     if (!agent) agent = String(d.mijoz?.Agent || "").trim();
     const oxirgi = mijozLedger(d).at(-1);
@@ -132,8 +141,8 @@ export async function tolovOlibTashlandiXabari(o: {
     "🔁 To'lov bu mijozdan olib tashlandi", "",
     sanaQatori(o.sana, o.vaqt),
     `👤 Mijoz: ${o.mijozNomi || "—"}`,
-    ...(o.somVal > 0 ? [`💵 So'm: ${nS(o.somVal)}`] : []),
-    ...(o.usdVal > 0 ? [`💵 Dollar: ${nU(o.usdVal)}`] : []),
+    ...(somVal > 0 ? [`💵 So'm: ${nS(somVal)}`] : []),
+    ...(usdVal > 0 ? [`💵 Dollar: ${nU(usdVal)}`] : []),
     ...qoldiq,
   ].join("\n"), agent);
 }

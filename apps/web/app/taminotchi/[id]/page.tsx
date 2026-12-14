@@ -9,6 +9,7 @@ import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import AyirboshlashBolimi, { abGuruhlari, abMatni } from "@/components/AyirboshlashBolimi";
 import { ayirboshlashmi, ayirboshlashGuruhi } from "@/lib/mijoz-ledger";
+import { belgiYoz, ozgarganlar } from "@/lib/belgi";
 
 interface Taminotchi {
   Taminotchi_ID: string; Ism: string; Telefon: string; Valyuta: string;
@@ -76,6 +77,7 @@ export default function TaminotchiDetailPage() {
 
   const [editOpen, setEditOpen]   = useState(false);
   const [form, setForm]           = useState<Partial<Taminotchi>>({});
+  const [formAsl, setFormAsl]     = useState<Partial<Taminotchi>>({}); // tahrir oynasi ochilgandagi qator
   const [saving, setSaving]       = useState(false);
   const [toggling, setToggling]   = useState<Record<string, boolean>>({});
 
@@ -353,38 +355,31 @@ export default function TaminotchiDetailPage() {
 
   async function handleToggleAkt(x: Xarid, val: string) {
     setToggling(p => ({ ...p, [x.Xarid_ID]: true }));
-    setXaridlar(prev => prev.map(item => item.Xarid_ID === x.Xarid_ID ? { ...item, Akt_sverka: val } : item));
-    try {
-      await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "Xarid", idColumn: "Xarid_ID", idValue: x.Xarid_ID, row: { ...x, Akt_sverka: val } }) });
-      afterWrite("Xarid");
-    } finally {
-      setToggling(p => ({ ...p, [x.Xarid_ID]: false }));
-    }
+    const saqlandi = await belgiYoz("Xarid", "Xarid_ID", x.Xarid_ID, { Akt_sverka: val });
+    afterWrite("Xarid");
+    if (saqlandi) setXaridlar(prev => prev.map(item => item.Xarid_ID === x.Xarid_ID ? { ...item, Akt_sverka: val } : item));
+    setToggling(p => ({ ...p, [x.Xarid_ID]: false }));
   }
 
   async function handleToggleCheck(t: XTolov, val: string) {
     setToggling(p => ({ ...p, [t.X_Tolov_ID]: true }));
-    setTolovlar(prev => prev.map(item => item.X_Tolov_ID === t.X_Tolov_ID ? { ...item, Check: val } : item));
-    try {
-      await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "X_Tolov", idColumn: "X_Tolov_ID", idValue: t.X_Tolov_ID, row: { ...t, Check: val } }) });
-      afterWrite("X_Tolov");
-    } finally {
-      setToggling(p => ({ ...p, [t.X_Tolov_ID]: false }));
-    }
+    const saqlandi = await belgiYoz("X_Tolov", "X_Tolov_ID", t.X_Tolov_ID, { Check: val });
+    afterWrite("X_Tolov");
+    if (saqlandi) setTolovlar(prev => prev.map(item => item.X_Tolov_ID === t.X_Tolov_ID ? { ...item, Check: val } : item));
+    setToggling(p => ({ ...p, [t.X_Tolov_ID]: false }));
   }
 
   async function handleSave() {
     if (!taminotchi || !form.Ism?.trim()) return;
     setSaving(true);
+    const ozgarish = ozgarganlar(formAsl, form);
     try {
       const res = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "Taminotchi", idColumn: "Taminotchi_ID", idValue: taminotchi.Taminotchi_ID, row: { ...taminotchi, ...form } }) });
+        body: JSON.stringify({ sheet: "Taminotchi", idColumn: "Taminotchi_ID", idValue: taminotchi.Taminotchi_ID, row: ozgarish }) });
       afterWrite("Taminotchi");
       // Tahrir sahifada darhol ko'rinadi, bazadan jim yangilanadi — skroll joyi o'zgarmaydi.
       // Server rad etsa (res.ok emas) o'zgarmaydi — saqlanmagan balans saqlangandek ko'rinmasin
-      if (res.ok) setTaminotchi(p => p ? { ...p, ...form } : p);
+      if (res.ok) setTaminotchi(p => p ? { ...p, ...ozgarish } : p);
       setEditOpen(false);
       setTimeout(() => loadData(true), 800);
     } finally { setSaving(false); }
@@ -503,7 +498,7 @@ export default function TaminotchiDetailPage() {
             <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             {!isMobile && "Akt-sverka"}
           </button>
-          <button onClick={() => { setForm({ ...taminotchi }); setEditOpen(true); }}
+          <button onClick={() => { setForm({ ...taminotchi }); setFormAsl({ ...taminotchi }); setEditOpen(true); }}
             style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 14px", border: "1px solid var(--border)", borderRadius: "var(--radius)", background: "var(--white)", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--text-2)", flexShrink: 0 }}>
             <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
             {!isMobile && "Tahrirlash"}

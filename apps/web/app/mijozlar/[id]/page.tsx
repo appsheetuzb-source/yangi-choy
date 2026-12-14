@@ -13,6 +13,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { tolovXabari, ayirboshlashXabari } from "@/lib/telegram-xabar";
 import { AYIRBOSHLASH, ayirboshlashmi, ayirboshlashGuruhi } from "@/lib/mijoz-ledger";
+import { belgiHa, belgiYoz, ozgarganlar } from "@/lib/belgi";
 
 interface Mijoz {
   Mijoz_ID: string; Ism: string; Telefon: string; Valyuta: string; Agent: string;
@@ -170,6 +171,7 @@ export default function MijozDetailPage() {
 
   const [editOpen, setEditOpen]     = useState(false);
   const [form, setForm]             = useState<Partial<Mijoz>>({});
+  const [formAsl, setFormAsl]       = useState<Partial<Mijoz>>({}); // tahrir oynasi ochilgandagi qator
   const [agentlar, setAgentlar]     = useState<Foydalanuvchi[]>([]);
   const [saving, setSaving]         = useState(false);
   const [toggling, setToggling]     = useState<Record<string, boolean>>({});
@@ -503,15 +505,10 @@ export default function MijozDetailPage() {
 
   async function handleToggleCheck(t: STolov, val: string) {
     setToggling(p => ({ ...p, [t.Tolov_ID]: true }));
-    setTolovlar(prev => prev.map(item => item.Tolov_ID === t.Tolov_ID ? { ...item, Check: val } : item));
-    try {
-      // Faqat belgi yoziladi: sahifa eskirgan bo'lsa butun qator bilan boshqa o'zgarishlar (mijoz, summa) qaytib ketardi
-      await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "S_tolov", idColumn: "Tolov_ID", idValue: t.Tolov_ID, row: { Check: val } }) });
-      afterWrite("S_tolov");
-    } finally {
-      setToggling(p => ({ ...p, [t.Tolov_ID]: false }));
-    }
+    const saqlandi = await belgiYoz("S_tolov", "Tolov_ID", t.Tolov_ID, { Check: val });
+    afterWrite("S_tolov");
+    if (saqlandi) setTolovlar(prev => prev.map(item => item.Tolov_ID === t.Tolov_ID ? { ...item, Check: val } : item));
+    setToggling(p => ({ ...p, [t.Tolov_ID]: false }));
   }
 
   // Saqlash/to'lov/o'chirishdan keyin — ma'lumot jim yangilanadi (sahifa joyida qoladi, tepaga sakramaydi)
@@ -522,13 +519,14 @@ export default function MijozDetailPage() {
   async function handleSave() {
     if (!mijoz || !form.Ism?.trim()) return;
     setSaving(true);
+    const ozgarish = ozgarganlar(formAsl, form);
     try {
       const res = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "Mijozlar", idColumn: "Mijoz_ID", idValue: mijoz.Mijoz_ID, row: { ...mijoz, ...form } }) });
+        body: JSON.stringify({ sheet: "Mijozlar", idColumn: "Mijoz_ID", idValue: mijoz.Mijoz_ID, row: ozgarish }) });
       // Kesh tozalanadi — aks holda jim yangilash keshdagi ESKI qatorni qaytarib, o'zgarish ko'rinmasdi.
       // Saqlangan bo'lsa — darhol ekranda yangilanadi
       afterWrite("Mijozlar");
-      if (res.ok) setMijoz(p => (p ? { ...p, ...form } as Mijoz : p));
+      if (res.ok) setMijoz(p => (p ? { ...p, ...ozgarish } as Mijoz : p));
       setEditOpen(false);
       jimYangila(800);
     } finally { setSaving(false); }
@@ -750,7 +748,7 @@ export default function MijozDetailPage() {
             <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             {!isMobile && "Akt-sverka"}
           </button>
-          <button onClick={() => { setForm({ ...mijoz }); setEditOpen(true); }}
+          <button onClick={() => { setForm({ ...mijoz }); setFormAsl({ ...mijoz }); setEditOpen(true); }}
             style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 14px", border: "1px solid var(--border)", borderRadius: "var(--radius)", background: "var(--white)", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--text-2)", flexShrink: 0 }}>
             <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
             {!isMobile && "Tahrirlash"}
@@ -1040,7 +1038,7 @@ export default function MijozDetailPage() {
                 const usdVal  = num(t.Dollar);
                 const jamiSom = num(t.Summa);
                 const jamiDollar = num(t.Summa_dollar);
-                const isHa    = t.Check === "True" || t.Check === "true";
+                const isHa    = belgiHa(t.Check);
                 // Find matching sotuv raqam
                 const matchSotuv = t.Sotuv_ID ? sotuvlar.find(s => s.Sotuv_ID === t.Sotuv_ID) : null;
                 return (
@@ -1095,7 +1093,7 @@ export default function MijozDetailPage() {
                 const usdVal  = num(t.Dollar);
                 const jamiSom = num(t.Summa);
                 const jamiDollar = num(t.Summa_dollar);
-                const isHa    = t.Check === "True" || t.Check === "true";
+                const isHa    = belgiHa(t.Check);
                 const tc = isHa ? "#14532d" : "#7f1d1d";
                 return (
                   <div key={t.Tolov_ID || i} onClick={() => router.push(`/sotuv/tolov/${t.Tolov_ID}`)}

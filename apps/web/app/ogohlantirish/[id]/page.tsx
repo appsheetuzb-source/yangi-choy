@@ -1,11 +1,12 @@
 "use client";
 import { fetchSheets, afterWrite } from "@/lib/sheet-cache";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import IzohSelect from "@/components/IzohSelect";
 import { useIzohOptions } from "@/lib/useIzohOptions";
+import { belgiYoz } from "@/lib/belgi";
 
 interface Mijoz { Mijoz_ID: string; Ism: string; Telefon?: string; Boshlangich_Balans_som?: string; Boshlangich_Balans_dollar?: string; }
 interface Sotuv { Sotuv_ID: string; Mijoz_ID: string; Chek?: string; }
@@ -90,6 +91,8 @@ export default function OgohDetailPage() {
   const [tSomMap, setTSomMap] = useState<Record<string, number>>({});
   const [tUsdMap, setTUsdMap] = useState<Record<string, number>>({});
   const [entry, setEntry] = useState<Ogoh | null>(null);
+  const bazada = useRef<Partial<Ogoh>>({});   // serverda turgan (yuklangan yoki saqlangani tasdiqlangan) qiymatlar
+  const izohYozildi = useRef(false);          // izoh o'zgartirilgan, lekin hali saqlanmagan
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
@@ -116,7 +119,7 @@ export default function OgohDetailPage() {
       ((rr["S_tolov"].data || []) as STolov[]).forEach(t => { const id = String(t.Mijoz_ID || "").trim(); if (!id) return; if (isDollarV(t.Valyuta)) tUsd[id] = (tUsd[id] || 0) + num(t.Summa_dollar); else tSom[id] = (tSom[id] || 0) + num(t.Summa); });
       setSomMap(sSom); setUsdMap(sUsd); setTSomMap(tSom); setTUsdMap(tUsd);
       const e = ((rr["Ogohlantirish"].data || []) as Ogoh[]).find(o => o.Ogoh_ID === ogohId);
-      if (e) setEntry(e); else setNotFound(true);
+      if (e) { setEntry(e); bazada.current = e; } else setNotFound(true);
     }).finally(() => setLoading(false));
   }
   useEffect(() => { if (ogohId) loadData(); }, [ogohId]);
@@ -139,11 +142,21 @@ export default function OgohDetailPage() {
   async function patch(updates: Partial<Ogoh>) {
     if (!entry) return;
     setEntry({ ...entry, ...updates });
-    try {
-      await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "Ogohlantirish", idColumn: "Ogoh_ID", idValue: ogohId, updates }) });
-      afterWrite("Ogohlantirish");
-    } catch {}
+    const saqlandi = await belgiYoz("Ogohlantirish", "Ogoh_ID", ogohId, updates as Record<string, string>);
+    afterWrite("Ogohlantirish");
+    if (saqlandi) { Object.assign(bazada.current, updates); return; }
+    // Server saqlamasa — shu maydon bazadagi holatiga qaytadi (saqlanmagan «Yakunlandi» saqlangandek turmasin).
+    // Javob kelguncha maydon yana o'zgartirilgan bo'lsa tegilmaydi — uni keyingi bosishning javobi hal qiladi
+    setEntry(e => e && { ...e, ...Object.fromEntries((Object.keys(updates) as (keyof Ogoh)[]).filter(k => e[k] === updates[k]).map(k => [k, bazada.current[k] || ""])) });
+  }
+  // Maydonga shunchaki kirib chiqilsa hech narsa yozilmaydi (boshqa foydalanuvchi yozgan izoh eskisiga qaytib ketmasin).
+  // Saqlanmasa — yozilgan matn ekranda qoladi, maydondan yana chiqilganda qayta yuboriladi
+  async function izohSaqla() {
+    if (!entry || !izohYozildi.current) return;
+    izohYozildi.current = false;
+    const saqlandi = await belgiYoz("Ogohlantirish", "Ogoh_ID", ogohId, { Izoh: entry.Izoh || "" });
+    afterWrite("Ogohlantirish");
+    if (!saqlandi) izohYozildi.current = true;
   }
   async function saveClients(ids: string[]) {
     setSaving(true);
@@ -250,7 +263,7 @@ export default function OgohDetailPage() {
 
               <label style={{ display: "block" }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-3)" }}>Qo&apos;shimcha izoh</span>
-                <IzohSelect value={entry.Izoh || ""} onChange={v => setEntry({ ...entry, Izoh: v })} onBlur={() => patch({ Izoh: entry.Izoh })} options={izohOpts}
+                <IzohSelect value={entry.Izoh || ""} onChange={v => { izohYozildi.current = true; setEntry({ ...entry, Izoh: v }); }} onBlur={izohSaqla} options={izohOpts}
                   placeholder="Izoh..." style={{ width: "100%", marginTop: 5, padding: "9px 12px", border: "1px solid var(--border)", borderRadius: 10, fontSize: 14, background: "var(--bg)", outline: "none" }} />
               </label>
             </div>

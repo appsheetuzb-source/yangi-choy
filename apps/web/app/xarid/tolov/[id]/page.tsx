@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import IzohSelect from "@/components/IzohSelect";
 import { useIzohOptions } from "@/lib/useIzohOptions";
 import { taminotchiNomi } from "@/lib/taminotchi-nom";
+import { belgiHa, belgiYoz, tolovOzgarishi } from "@/lib/belgi";
 
 interface Gazna { Gazna_ID: string; Nomi: string; Turi: string; }
 interface XTolov {
@@ -76,6 +77,22 @@ export default function XaridTolovDetailPage() {
     return () => window.removeEventListener("resize", check);
   }, []);
 
+  // Tahrirlash oynasini to'lov ma'lumoti bilan to'ldirib ochadi (kursi yo'q to'lovda o'zi ochiladi — kurs bo'sh, majburiy).
+  // Kassa ham to'ldiriladi: bo'sh qolsa, kurs saqlanganda to'lov kassadan tushib qolardi
+  const tahrirOch = useCallback((t: XTolov, kurs: string) => {
+    setEditValyuta(t.Valyuta === "Dollar" ? "Dollar" : "Som");
+    setEditSana(sanaToIso(t.Sana));
+    setEditVaqt(t.Vaqt || "");
+    setEditSom(t.Som || "");
+    setEditDollar(t.Dollar || "");
+    setEditKurs(kurs);
+    setEditTuri(t.Turi || "Naqd");
+    setEditIzoh(t.Izoh || "");
+    setEditGazna(t.Gazna_ID || "");
+    setEditGaznaDollar(t.Gazna_dollar_ID || "");
+    setEditing(true);
+  }, []);
+
   // jim=true — tahrirni saqlagandan keyingi yangilash: sahifa ekranda QOLADI (spinner ko'rsatilmaydi).
   // Aks holda sahifa qisqarib, skroll tepaga tushib ketardi — foydalanuvchi qayerda bo'lsa, o'sha joyda qolsin.
   // Jim yangilash xato bersa — joriy ma'lumot o'z holicha qoladi (xato oynasi bilan almashtirilmaydi).
@@ -95,40 +112,24 @@ export default function XaridTolovDetailPage() {
       setTaminotchilar(tmR.data as Taminotchi[]);
       setXaridlar(xR.data as Xarid[]);
       setGaznalar(((gzR.data || []) as Gazna[]).filter(g => g.Gazna_ID));
-      if (!found.Dollar_Kursi || parseFloat(found.Dollar_Kursi) < 11000) {
-        setEditValyuta(found.Valyuta === "Dollar" ? "Dollar" : "Som");
-        setEditSom(found.Som || "");
-        setEditDollar(found.Dollar || "");
-        setEditKurs("");
-        setEditTuri(found.Turi || "Naqd");
-        setEditIzoh(found.Izoh || "");
-        setEditing(true);
-      }
+      if (num(found.Dollar_Kursi) < 11000) tahrirOch(found, "");
     }).catch(e => { if (!jim) setError(e instanceof Error ? e.message : "Xatolik"); })
       .finally(() => { if (!jim) setLoading(false); });
-  }, [id]);
+  }, [id, tahrirOch]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
   function openEdit() {
-    if (!tolov) return;
-    setEditValyuta(tolov.Valyuta === "Dollar" ? "Dollar" : "Som");
-    setEditSana(sanaToIso(tolov.Sana));
-    setEditVaqt(tolov.Vaqt || "");
-    setEditSom(tolov.Som || "");
-    setEditDollar(tolov.Dollar || "");
-    setEditKurs(tolov.Dollar_Kursi || "");
-    setEditTuri(tolov.Turi || "Naqd");
-    setEditIzoh(tolov.Izoh || "");
-    setEditGazna(tolov.Gazna_ID || "");
-    setEditGaznaDollar(tolov.Gazna_dollar_ID || "");
-    setEditing(true);
+    if (tolov) tahrirOch(tolov, tolov.Dollar_Kursi || "");
   }
 
   function tryCloseEdit() {
+    if (saving) return;   // javob kelguncha oyna ochiq turadi — saqlanmasa yozilganlar yo'qolmasin
     if (num(editKurs) < 11000) {
       setKursShake(true);
       setTimeout(() => setKursShake(false), 600);
+    } else {
+      setEditing(false);
     }
   }
 
@@ -142,21 +143,28 @@ export default function XaridTolovDetailPage() {
     const summaDollar = !isSom ? String(usdVal + (kurs > 0 ? somVal / kurs : 0)) : "";
     const _sp = editSana ? isoToParts(editSana) : { sana: tolov.Sana, oy: tolov.Oy, yil: tolov.Yil };
     try {
-      await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet: "X_Tolov", idColumn: "X_Tolov_ID", idValue: tolov.X_Tolov_ID,
-          row: { ...tolov, Valyuta: isSom ? "So'm" : "Dollar", Turi: editTuri,
-            Som: String(somVal), Dollar: String(usdVal),
-            Summa: summa, Summa_dollar: summaDollar,
-            Dollar_Kursi: editKurs, Izoh: editIzoh,
-            Gazna_ID: editGazna, Gazna_dollar_ID: editGaznaDollar,
-            Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy,
-            Vaqt: editVaqt || tolov.Vaqt,
-          }
-        })
+      // Bazaga FAQAT o'zgartirilgan maydonlar yoziladi: sahifa ochiq turganda boshqa foydalanuvchi shu to'lovning
+      // summasini, akt belgisini yoki ta'minotchisini o'zgartirgan bo'lsa, eskisi bilan bosib ketilmaydi
+      const ozgarish = tolovOzgarishi<XTolov>(tolov, {
+        Valyuta: isSom ? "So'm" : "Dollar", Turi: editTuri,
+        Som: String(somVal), Dollar: String(usdVal),
+        Summa: summa, Summa_dollar: summaDollar,
+        Dollar_Kursi: editKurs, Izoh: editIzoh,
+        Gazna_ID: editGazna, Gazna_dollar_ID: editGaznaDollar,
+        Sana: _sp.sana, Yil: _sp.yil, Oy: _sp.oy,
+        Vaqt: editVaqt || tolov.Vaqt,
       });
+      const putRes = await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sheet: "X_Tolov", idColumn: "X_Tolov_ID", idValue: tolov.X_Tolov_ID, row: ozgarish })
+      });
+      // Saqlanmasa — oyna ochiq qoladi
+      if (!putRes.ok) { const je = await putRes.json().catch(() => ({})); throw new Error(je.error || "Server bilan bog'lanishda xatolik"); }
       afterWrite("X_Tolov");
+      setTolov(p => p && { ...p, ...ozgarish });   // jim yangilash kelguncha qayta tahrir eski qiymatlardan boshlanmasin
       setEditing(false);
       setTimeout(() => loadData(true), 600);  // jim — skroll joyi o'zgarmaydi
+    } catch (e) {
+      alert("O'zgarish saqlanmadi: " + (e instanceof Error ? e.message : "noma'lum") + ".\nInternet aloqasini tekshirib, qayta urinib ko'ring.");
     } finally { setSaving(false); }
   }
 
@@ -175,15 +183,10 @@ export default function XaridTolovDetailPage() {
   async function toggleAkt() {
     if (!tolov) return;
     setToggling(true);
-    const isHa = tolov.Check === "True" || tolov.Check === "true" || tolov.Check === "TRUE";
-    const newVal = isHa ? "False" : "True";
-    await fetch("/api/sheets", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sheet: "X_Tolov", idColumn: "X_Tolov_ID", idValue: tolov.X_Tolov_ID,
-        row: { ...tolov, Check: newVal }
-      })
-    });
+    const newVal = belgiHa(tolov.Check) ? "False" : "True";
+    const saqlandi = await belgiYoz("X_Tolov", "X_Tolov_ID", tolov.X_Tolov_ID, { Check: newVal });
     afterWrite("X_Tolov");
-    setTolov(p => p ? { ...p, Check: newVal } : p);
+    if (saqlandi) setTolov(p => p ? { ...p, Check: newVal } : p);
     setToggling(false);
   }
 
@@ -212,7 +215,7 @@ export default function XaridTolovDetailPage() {
   const jamiSom  = num(tolov.Summa);
   const jamiUsd  = num(tolov.Summa_dollar);
   const kurs     = num(tolov.Dollar_Kursi);
-  const isHa     = tolov.Check === "True" || tolov.Check === "true" || tolov.Check === "TRUE";
+  const isHa     = belgiHa(tolov.Check);
 
   const editPreview = editValyuta === "Som"
     ? num(editSom) + num(editDollar) * num(editKurs)

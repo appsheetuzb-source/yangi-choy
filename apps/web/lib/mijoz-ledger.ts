@@ -35,7 +35,7 @@ export interface SavatSomLike { Sotuv_ID?: string; Summa_som?: string }
 export interface SavatUsdLike { Sotuv_ID?: string; Summa?: string }
 export interface TolovLike {
   Tolov_ID?: string; Sana?: string; Vaqt?: string; Valyuta?: string; Turi?: string;
-  Summa?: string; Som?: string; Summa_dollar?: string; Dollar?: string; Dollar_Kursi?: string;
+  Summa?: string; Som?: string; Summa_dollar?: string; Dollar?: string; Dollar_Kursi?: string; Izoh?: string;
 }
 
 export interface LedgerKirish {
