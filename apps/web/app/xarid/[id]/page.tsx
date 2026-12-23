@@ -11,6 +11,8 @@ import { adminKabi } from "@/lib/auth";
 import { xaridFoizi, foizMatn, qatorFoizi } from "@/lib/chegirma";
 import { blokdagiDona, blokMosla, blokYukla, blokSaqla, blokTahrir, blokMatn } from "@/lib/blok";
 import { fmtSon } from "@/lib/birlik";
+import { xaridOmborlari, standartXaridOmbori, savatOmbori, boshqaOmborlilar } from "@/lib/xarid-ombor";
+import XaridOmbor, { XaridOmborOgohi } from "@/components/XaridOmbor";
 import { matnEni } from "@/lib/matn-eni";
 import { belgiYoz, ozgarganlar } from "@/lib/belgi";
 import { eskirganlari, savatAlmashtir, savatOqi, savatTekshir, type Urinish } from "@/lib/savat-yoz";
@@ -40,6 +42,7 @@ interface SavatItem {
   Foiz?: string;
   // Blok rejimi (Blok !== undefined): Blok va Dona kiritiladi, Soni = Blok × n + Dona (blokMosla)
   Blok?: string; Dona?: string;
+  Ombor_ID?: string;   // tahrirda: qatorning saqlangan ombori (ombor qayta tanlanmasa — shu joyida qoladi)
 }
 
 function uid() { return Math.random().toString(36).slice(2, 10); }
@@ -189,6 +192,21 @@ export default function XaridDetailPage() {
   const [deleting, setDeleting]       = useState(false);
   const [deleteSavat, setDeleteSavat] = useState<XaridSavat | null>(null);
 
+  // Ombor — xarid qaysi omborga tushgan va tahrirda/qo'shishda qaysi omborga tushadi (lib/xarid-ombor.ts)
+  const [omborlar, setOmborlar] = useState<{ Ombor_ID: string; Nomi: string }[]>([]);
+  const [editOmbor, setEditOmbor] = useState("");            // "" — xaridning o'z ombori (yoki standart)
+  const [editOmborOzgardi, setEditOmborOzgardi] = useState(false);   // tanlanmasa — tahrirdagi qatorlar o'z omborida qoladi
+  useEffect(() => {
+    fetchSheet("Ombor").then(r => setOmborlar(((r.data || []) as { Ombor_ID: string; Nomi: string }[]).filter(o => o.Ombor_ID))).catch(() => {});
+  }, []);
+  const tanlovOmborlar = useMemo(() => xaridOmborlari(user, omborlar), [user, omborlar]);
+  const xaridOmbori = useMemo(() => savatOmbori(savat), [savat]);
+  const standartOmbor = useMemo(() => xaridOmbori.asosiy || standartXaridOmbori(user, tanlovOmborlar, mahsulotlar),
+    [xaridOmbori, user, tanlovOmborlar, mahsulotlar]);
+  const editOmborEff = editOmbor || standartOmbor;
+  const editQatorOmbori = (r: { Ombor_ID?: string }) => editOmborOzgardi ? editOmborEff : (r.Ombor_ID || editOmborEff);
+  const omborNomi = (oid: string) => omborlar.find(o => o.Ombor_ID === oid)?.Nomi || oid;
+
   // jim=true — saqlash/o'chirishdan keyingi yangilash: sahifa ekranda QOLADI (spinner bilan almashtirilmaydi).
   // Aks holda butun sahifa spinnerga almashib, skroll tepaga tushib ketardi — foydalanuvchi qayerda bo'lsa, o'sha joyda qolsin.
   // Jim yangilash xato bersa — joriy ma'lumot o'z holicha qoladi.
@@ -235,7 +253,8 @@ export default function XaridDetailPage() {
     setEditSana(sanaToIso(xarid.Sana));
     setEditAsl(savat);
     urinish.current = new Map();
-    setEditSavat(savat.map(s => ({ id: uid(), Mahsulot_ID: s.Mahsulot_ID, Soni: s.Soni, Narxi: s.Narxi, Narx_som: s.Narx_som, Foiz: qatorFoizi(s) > 0 ? String(qatorFoizi(s)) : "", ...blokYukla(s.Soni, s.Blok, mMap[s.Mahsulot_ID]) })));
+    setEditSavat(savat.map(s => ({ id: uid(), Mahsulot_ID: s.Mahsulot_ID, Soni: s.Soni, Narxi: s.Narxi, Narx_som: s.Narx_som, Foiz: qatorFoizi(s) > 0 ? String(qatorFoizi(s)) : "", Ombor_ID: s.Ombor_ID || "", ...blokYukla(s.Soni, s.Blok, mMap[s.Mahsulot_ID]) })));
+    setEditOmbor(""); setEditOmborOzgardi(false);
     setEditOpen(true);
   }
 
@@ -263,7 +282,7 @@ export default function XaridDetailPage() {
           await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ sheet: "Xarid_Savat", row: {
               X_Savat: uid(), Yil: y, Oy: mo.replace(/^0/, ""), Sana: sana,
-              Raqam: String(savat.length + i + 1), Xarid_ID: xarid.Xarid_ID, Ombor_ID: m?.Ombor_ID || "",
+              Raqam: String(savat.length + i + 1), Xarid_ID: xarid.Xarid_ID, Ombor_ID: editOmborEff || m?.Ombor_ID || "",
               Mahsulot_ID: r.Mahsulot_ID, Soni: r.Soni, Blok: blokSaqla(r), Narxi: r.Narxi, Narx_som: r.Narx_som,
               // Chegirma saqlanadi va summalarga qo'llanadi (avval Foiz:"" yozilib yo'qolardi,
               // summalar esa chegirmasiz hisoblanib xaridni oshirib ko'rsatardi)
@@ -294,7 +313,7 @@ export default function XaridDetailPage() {
           const m = mMap[r.Mahsulot_ID];
           qatorlar.push({
               X_Savat: uid(), Yil: y, Oy: mo.replace(/^0/, ""), Sana: sana,
-              Raqam: String(i + 1), Xarid_ID: xarid.Xarid_ID, Ombor_ID: m?.Ombor_ID || "",
+              Raqam: String(i + 1), Xarid_ID: xarid.Xarid_ID, Ombor_ID: editQatorOmbori(r) || m?.Ombor_ID || "",
               Mahsulot_ID: r.Mahsulot_ID, Soni: r.Soni, Blok: blokSaqla(r), Narxi: r.Narxi, Narx_som: r.Narx_som,
               // Chegirma saqlanadi va summalarga qo'llanadi (avval Foiz:"" yozilib yo'qolardi,
               // summalar esa chegirmasiz hisoblanib xaridni oshirib ko'rsatardi)
@@ -323,6 +342,7 @@ export default function XaridDetailPage() {
     if (!xarid) return;
     const first = mahsulotlar[0];
     setIsAddMode(true);
+    setEditOmbor(""); setEditOmborOzgardi(false);
     setEditTaminotchi(xarid.Taminotchi_ID);
     setEditIzoh(xarid.Izoh || "");
     setEditSavat([{ id: uid(), Mahsulot_ID: first?.Mahsulot_ID || "", Soni: "", Narxi: first?.Tan_dollar || "", Narx_som: first?.Tan_som || "", Foiz: xaridFoizi(savat) > 0 ? String(xaridFoizi(savat)) : "" }]);
@@ -518,7 +538,11 @@ export default function XaridDetailPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
             <div style={{ minWidth: 0, flex: 1 }}>
               <h1 style={{ fontSize: isMobile ? 17 : 20, fontWeight: 800, lineHeight: 1.2 }}>Xarid #{raqam}</h1>
-              <p style={{ fontSize: 12, color: "var(--text-3)", marginTop: 2 }}>{xarid.Sana}</p>
+              <p style={{ fontSize: 12, color: "var(--text-3)", marginTop: 2 }}>
+                {xarid.Sana}
+                {/* Xarid qaysi omborga tushgan */}
+                {xaridOmbori.hammasi.length > 0 && <> · Ombor: <b data-xarid-ombor-sarlavha="" style={{ color: "var(--text-2)" }}>{xaridOmbori.hammasi.map(omborNomi).join(", ")}</b></>}
+              </p>
             </div>
             <button onClick={() => {
                 if (!xarid) return;
@@ -731,6 +755,11 @@ export default function XaridDetailPage() {
               </button>
             </div>
             <div style={{ flex: 1, overflowY: "auto", padding: "20px 24px" }}>
+              {/* Ombor — yangi qatorlar shu omborga tushadi (standart: xaridning o'z ombori) */}
+              <div style={{ marginBottom: 12 }}>
+                <XaridOmbor value={editOmborEff} omborlar={tanlovOmborlar} barcha={omborlar} onChange={v => { setEditOmbor(v); setEditOmborOzgardi(true); }} />
+              </div>
+              <XaridOmborOgohi boshqa={boshqaOmborlilar(editSavat, mMap, () => editOmborEff)} xaridOmbori={editOmborEff} barcha={omborlar} />
               <div style={{ marginBottom: 10 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", letterSpacing: ".06em" }}>MAHSULOTLAR</span>
               </div>
@@ -842,6 +871,13 @@ export default function XaridDetailPage() {
               <div className="drawer__section">
                 <p className="drawer__section-label">Izoh</p>
                 <div className="field"><IzohSelect value={editIzoh} onChange={v => setEditIzoh(v)} options={izohOpts} placeholder="Ixtiyoriy..."/></div>
+              </div>
+              <div className="drawer__section">
+                <p className="drawer__section-label">Ombor</p>
+                <XaridOmbor yorliqsiz value={editOmborEff} omborlar={tanlovOmborlar} barcha={omborlar} onChange={v => { setEditOmbor(v); setEditOmborOzgardi(true); }} />
+                <div style={{ marginTop: 8 }}>
+                  <XaridOmborOgohi aralash={editOmborOzgardi ? undefined : xaridOmbori.hammasi} boshqa={boshqaOmborlilar(editSavat, mMap, editQatorOmbori)} xaridOmbori={editOmborEff} barcha={omborlar} />
+                </div>
               </div>
               <div className="drawer__section">
                 <p className="drawer__section-label">Chegirma bormi?</p>

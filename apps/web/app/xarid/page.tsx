@@ -16,6 +16,9 @@ import { belgiHa, belgiYoz, ozgarganlar } from "@/lib/belgi";
 import { savatAlmashtir, savatOqi, savatTekshir, type Urinish } from "@/lib/savat-yoz";
 import { blokdagiDona, blokMosla, blokYukla, blokSaqla } from "@/lib/blok";
 import { fmtSon } from "@/lib/birlik";
+import { useAuth } from "@/lib/AuthContext";
+import { xaridOmborlari, standartXaridOmbori, savatOmbori, boshqaOmborlilar } from "@/lib/xarid-ombor";
+import XaridOmbor, { XaridOmborOgohi } from "@/components/XaridOmbor";
 
 interface Xarid {
   Xarid_ID: string; Sana: string; Sotuv_Raqami: string;
@@ -39,6 +42,7 @@ interface Mahsulot {
 interface SavatItem {
   id: string; Mahsulot_ID: string; Soni: string; Narxi: string; Narx_som: string; Foiz: string;
   Blok?: string; Dona?: string;
+  Ombor_ID?: string;   // tahrirda: qatorning saqlangan ombori (ombor qayta tanlanmasa — shu joyida qoladi)
 }
 
 const OY_NOMLARI = ["Yanvar","Fevral","Mart","Aprel","May","Iyun","Iyul","Avgust","Sentabr","Oktabr","Noyabr","Dekabr"];
@@ -280,6 +284,7 @@ function MobileProductRow({ s, idx, onUpdate, onRemove, mItems, chegirmaHa, narx
 
 export default function XaridPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [xaridlar, setXaridlar]           = useState<Xarid[]>([]);
   const [savatMap, setSavatMap]           = useState<Record<string,XaridSavat[]>>({});
   const [savatTayyor, setSavatTayyor]     = useState(false);   // savatlar keldimi: kelmasdan tahrir ochilsa mahsulotlar bo'sh yoki eski ko'rinardi
@@ -321,6 +326,10 @@ export default function XaridPage() {
   const [editTriedSave, setEditTriedSave]     = useState(false);
   const [deleteTarget, setDeleteTarget]   = useState<Xarid|null>(null);
   const [newProd, setNewProd]             = useState<{ onDone:(id:string)=>void; name:string; ombor:string } | null>(null);
+  // Xarid qaysi omborga tushadi (lib/xarid-ombor.ts): "" — standart (foydalanuvchining asosiy ombori)
+  const [addOmbor, setAddOmbor]           = useState("");
+  const [editOmbor, setEditOmbor]         = useState("");
+  const [editOmborOzgardi, setEditOmborOzgardi] = useState(false);   // tanlanmasa — tahrirdagi qatorlar o'z omborida qoladi
 
   // Modal ochilganda orqa fon scroll'i qulflanadi (faqat forma ichi scroll bo'ladi)
   useScrollLock(addOpen || !!detailXarid || !!deleteTarget);
@@ -490,10 +499,11 @@ export default function XaridPage() {
     setEditAsl(savatMap[x.Xarid_ID]||[]);
     urinish.current=new Map();
     const items=(savatMap[x.Xarid_ID]||[]).map(s=>({
-      id:uid(), Mahsulot_ID:s.Mahsulot_ID, Soni:s.Soni, Narxi:s.Narxi, Narx_som:s.Narx_som, Foiz:s.Foiz||"",
+      id:uid(), Mahsulot_ID:s.Mahsulot_ID, Soni:s.Soni, Narxi:s.Narxi, Narx_som:s.Narx_som, Foiz:s.Foiz||"", Ombor_ID:s.Ombor_ID||"",
       ...blokYukla(s.Soni,s.Blok,mMap[s.Mahsulot_ID]),   // blokli qator blok rejimida ochiladi
     }));
     setEditSavat(items);
+    setEditOmbor(savatOmbori(savatMap[x.Xarid_ID]||[]).asosiy); setEditOmborOzgardi(false);
     const hasChegirma=items.some(s=>num(s.Foiz)>0);
     setEditChegirmaHa(hasChegirma);
     setEditChegirmaFoiz(hasChegirma?(items.find(s=>num(s.Foiz)>0)?.Foiz||""):"");
@@ -516,7 +526,7 @@ export default function XaridPage() {
         const r=savat[i]; if(!r.Mahsulot_ID||!r.Soni) continue;
         const m=mMap[r.Mahsulot_ID];
         await fetch("/api/sheets",{method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({sheet:"Xarid_Savat",row:{X_Savat:uid(),Yil:y,Oy:mo.replace(/^0/,""),Sana:s,Raqam:String(i+1),Xarid_ID:xaridId,Ombor_ID:m?.Ombor_ID||"",Mahsulot_ID:r.Mahsulot_ID,Soni:r.Soni,Blok:blokSaqla(r),Narxi:r.Narxi,Narx_som:r.Narx_som,Foiz:chegirmaHa?(r.Foiz||""):"",Foizli_narx:chegirmaHa&&num(r.Foiz)>0?s15(num(r.Narx_som)*(1-num(r.Foiz)/100)):"0",Foizli_narx_dollar:chegirmaHa&&num(r.Foiz)>0?s15(num(r.Narxi)*(1-num(r.Foiz)/100)):r.Narxi,Jami_Summa:s15(chegirmaHa&&num(r.Foiz)>0?num(r.Soni)*num(r.Narxi)*(1-num(r.Foiz)/100):num(r.Soni)*num(r.Narxi)),Summa_Som:s15(chegirmaHa&&num(r.Foiz)>0?num(r.Soni)*num(r.Narx_som)*(1-num(r.Foiz)/100):num(r.Soni)*num(r.Narx_som)),Vaqt:`${s} ${v}`}})});
+          body:JSON.stringify({sheet:"Xarid_Savat",row:{X_Savat:uid(),Yil:y,Oy:mo.replace(/^0/,""),Sana:s,Raqam:String(i+1),Xarid_ID:xaridId,Ombor_ID:addOmborEff||m?.Ombor_ID||"",Mahsulot_ID:r.Mahsulot_ID,Soni:r.Soni,Blok:blokSaqla(r),Narxi:r.Narxi,Narx_som:r.Narx_som,Foiz:chegirmaHa?(r.Foiz||""):"",Foizli_narx:chegirmaHa&&num(r.Foiz)>0?s15(num(r.Narx_som)*(1-num(r.Foiz)/100)):"0",Foizli_narx_dollar:chegirmaHa&&num(r.Foiz)>0?s15(num(r.Narxi)*(1-num(r.Foiz)/100)):r.Narxi,Jami_Summa:s15(chegirmaHa&&num(r.Foiz)>0?num(r.Soni)*num(r.Narxi)*(1-num(r.Foiz)/100):num(r.Soni)*num(r.Narxi)),Summa_Som:s15(chegirmaHa&&num(r.Foiz)>0?num(r.Soni)*num(r.Narx_som)*(1-num(r.Foiz)/100):num(r.Soni)*num(r.Narx_som)),Vaqt:`${s} ${v}`}})});
       }
       setAddOpen(false); setIzoh(""); setSavat([]); setChegirmaHa(false);
       // Jim yangilash — ro'yxat ekrandan olinmaydi, skroll joyi saqlashdan oldingidek qoladi
@@ -547,7 +557,7 @@ export default function XaridPage() {
         const foizRow=editChegirmaHa&&num(r.Foiz)>0;
         return {
           X_Savat:uid(),Yil:y,Oy:mo.replace(/^0/,""),Sana:sana,Raqam:String(i+1),
-          Xarid_ID:detailXarid.Xarid_ID,Ombor_ID:m?.Ombor_ID||"",
+          Xarid_ID:detailXarid.Xarid_ID,Ombor_ID:editQatorOmbori(r)||m?.Ombor_ID||"",
           Mahsulot_ID:r.Mahsulot_ID,Soni:r.Soni,Blok:blokSaqla(r),Narxi:r.Narxi,Narx_som:r.Narx_som,
           Foiz:editChegirmaHa?(r.Foiz||""):"",
           Foizli_narx:foizRow?s15(num(r.Narx_som)*(1-num(r.Foiz)/100)):"0",
@@ -592,6 +602,13 @@ export default function XaridPage() {
   const tItems=useMemo(()=>taminotchilar.filter(t=>t.Taminotchi_ID&&(t.Ism||"").trim()).map(t=>({id:t.Taminotchi_ID,label:t.Ism})),[taminotchilar]);
   const mItems=useMemo(()=>mahsulotlar.map(m=>({id:m.Mahsulot_ID,label:m.Nomi})),[mahsulotlar]);
   const izohOpts = useIzohOptions("Xarid");
+  // Ombor — xarid shu omborga tushadi: foydalanuvchiga belgilangan ombor(lar)dan, bir nechta bo'lsa tanlanadi (lib/xarid-ombor.ts)
+  const tanlovOmborlar=useMemo(()=>xaridOmborlari(user,omborlar),[user,omborlar]);
+  const standartOmbor=useMemo(()=>standartXaridOmbori(user,tanlovOmborlar,mahsulotlar),[user,tanlovOmborlar,mahsulotlar]);
+  const addOmborEff=tanlovOmborlar.some(o=>o.Ombor_ID===addOmbor)?addOmbor:standartOmbor;
+  const editOmborEff=editOmbor||standartOmbor;
+  // Tahrirda ombor qayta tanlanmasa — har qator saqlangan omborida qoladi (yangi qator — tanlangan omborga)
+  const editQatorOmbori=(r:{Ombor_ID?:string})=>editOmborOzgardi?editOmborEff:(r.Ombor_ID||editOmborEff);
 
   // Tanlangan ta'minotchining eski qoldig'i (boshlang'ich + jami xarid - jami to'lov)
   const tEski=useMemo(()=>{
@@ -643,7 +660,7 @@ export default function XaridPage() {
         </div>
       </header>
 
-      {isMobile && <FabAdd onClick={()=>{setTaminotchiId("");setIzoh("");setAddSana(isoFromSana(nowStr().sana));setSavat([]);setChegirmaHa(false);setChegirmaFoiz("");setTriedSave(false);setAddOpen(true);}} />}
+      {isMobile && <FabAdd onClick={()=>{setTaminotchiId("");setIzoh("");setAddSana(isoFromSana(nowStr().sana));setSavat([]);setChegirmaHa(false);setChegirmaFoiz("");setTriedSave(false);setAddOmbor("");setAddOpen(true);}} />}
 
       <div className="page-content">
         {loading&&<div className="spinner--page"/>}
@@ -717,7 +734,7 @@ export default function XaridPage() {
                     </div>
                     <MultiSelect items={taminotchilar.map(t=>({id:t.Taminotchi_ID,label:t.Ism}))} value={filterT} onChange={setFilterT} placeholder="Ta'minotchi..."/>
                     <span style={{flex:1}}/>
-                    <button className="btn btn--primary" onClick={()=>{setTaminotchiId("");setIzoh("");setAddSana(isoFromSana(nowStr().sana));setSavat([]);setChegirmaHa(false);setChegirmaFoiz("");setTriedSave(false);setAddOpen(true);}}>
+                    <button className="btn btn--primary" onClick={()=>{setTaminotchiId("");setIzoh("");setAddSana(isoFromSana(nowStr().sana));setSavat([]);setChegirmaHa(false);setChegirmaFoiz("");setTriedSave(false);setAddOmbor("");setAddOpen(true);}}>
                       <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4"/></svg>
                       Yangi xarid
                     </button>
@@ -911,6 +928,11 @@ export default function XaridPage() {
                     style={{width:"100%",padding:"10px 14px",border:"1px solid var(--border)",borderRadius:"var(--radius)",fontSize:14,outline:"none",boxSizing:"border-box"}}/>
                 </div>
               </div>
+              {/* Ombor — xarid qaysi omborga tushgan (lib/xarid-ombor.ts) */}
+              <div style={{marginBottom:12}}>
+                <XaridOmbor value={editOmborEff} omborlar={tanlovOmborlar} barcha={omborlar} onChange={v=>{setEditOmbor(v);setEditOmborOzgardi(true);}}/>
+              </div>
+              <XaridOmborOgohi aralash={editOmborOzgardi?undefined:savatOmbori(editAsl).hammasi} boshqa={boshqaOmborlilar(editSavat,mMap,editQatorOmbori)} xaridOmbori={editOmborEff} barcha={omborlar}/>
               <div style={{marginBottom:16}}>
                 <label style={{fontSize:12,fontWeight:600,color:"var(--text-2)",display:"block",marginBottom:8}}>Chegirma bormi?</label>
                 <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
@@ -950,7 +972,7 @@ export default function XaridPage() {
               {isMobile ? (
                 editSavat.map((s,idx)=>{
                   const a=!!num(s.Narxi),b=!!num(s.Narx_som);const ne=editTriedSave&&!!s.Mahsulot_ID&&!!s.Soni&&((!a&&!b)||(a&&b));
-                  return <MobileProductRow key={s.id} s={s} idx={idx} mMap={mMap} onUpdate={updateEditItem} onRemove={id=>setEditSavat(p=>p.filter(r=>r.id!==id))} mItems={mItems} chegirmaHa={editChegirmaHa} narxError={ne} onAddNew={(rowId,name)=>setNewProd({ name, ombor: omborlar[0]?.Ombor_ID || "", onDone:(id)=>updateEditItem(rowId,"Mahsulot_ID",id) })}/>;
+                  return <MobileProductRow key={s.id} s={s} idx={idx} mMap={mMap} onUpdate={updateEditItem} onRemove={id=>setEditSavat(p=>p.filter(r=>r.id!==id))} mItems={mItems} chegirmaHa={editChegirmaHa} narxError={ne} onAddNew={(rowId,name)=>setNewProd({ name, ombor: editOmborEff || omborlar[0]?.Ombor_ID || "", onDone:(id)=>updateEditItem(rowId,"Mahsulot_ID",id) })}/>;
                 })
               ) : (
                 editSavat.map((s,idx)=>{
@@ -962,7 +984,7 @@ export default function XaridPage() {
                   <div key={s.id} style={{marginBottom:bothFilled?2:8}}>
                     <div style={{display:"flex",alignItems:"center",gap:8}}>
                     <span style={{width:28,flexShrink:0,textAlign:"center",fontSize:13,fontWeight:700,color:"var(--text-3)"}}>{idx+1}</span>
-                    <div style={{flex:3,minWidth:0}}><SearchSelect items={mItems} value={s.Mahsulot_ID} onChange={v=>updateEditItem(s.id,"Mahsulot_ID",v)} placeholder="Mahsulot..." onAddNew={(name)=>setNewProd({ name, ombor: omborlar[0]?.Ombor_ID || "", onDone:(id)=>updateEditItem(s.id,"Mahsulot_ID",id) })}/></div>
+                    <div style={{flex:3,minWidth:0}}><SearchSelect items={mItems} value={s.Mahsulot_ID} onChange={v=>updateEditItem(s.id,"Mahsulot_ID",v)} placeholder="Mahsulot..." onAddNew={(name)=>setNewProd({ name, ombor: editOmborEff || omborlar[0]?.Ombor_ID || "", onDone:(id)=>updateEditItem(s.id,"Mahsulot_ID",id) })}/></div>
                     <XBlokIzoh s={s} mMap={mMap} style={{flexShrink:0,whiteSpace:"nowrap"}}/>
                     {s.Blok!==undefined
                       ? <div style={{width:editSavat.some(r=>r.Blok!==undefined)?150:90,flexShrink:0}}><XBlokDona s={s} onUpdate={updateEditItem} style={{padding:"10px 4px",border:"1px solid var(--border)",borderRadius:"var(--radius)",fontSize:13,fontWeight:600}}/></div>
@@ -1046,6 +1068,8 @@ export default function XaridPage() {
                   </div>
                 )}
               </div>
+              {/* Ombor — xarid shu omborga tushadi (lib/xarid-ombor.ts) */}
+              <XaridOmbor yonma value={addOmborEff} omborlar={tanlovOmborlar} barcha={omborlar} onChange={setAddOmbor}/>
               <div style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
                 <span style={{fontSize:12,fontWeight:600,color:"var(--text-2)",whiteSpace:"nowrap"}}>Chegirma bormi?</span>
                 <div style={{display:"inline-flex",borderRadius:20,overflow:"hidden",border:"1.5px solid var(--border)"}}>
@@ -1067,6 +1091,7 @@ export default function XaridPage() {
             </div>
             <div style={{flex:1,overflowY:"auto",padding:"16px 20px"}}>
 
+              <XaridOmborOgohi boshqa={boshqaOmborlilar(savat,mMap,()=>addOmborEff)} xaridOmbori={addOmborEff} barcha={omborlar}/>
               {/* Xariddan keyingi qoldiq — faqat savatda summa bo'lsa */}
               {taminotchiId && tEski && (jamiSom>0 || jamiUsd>0) && (
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",background:"var(--bg)",border:"1px solid var(--border)",borderRadius:"var(--radius)",padding:"11px 14px",marginBottom:14}}>
@@ -1102,7 +1127,7 @@ export default function XaridPage() {
               {isMobile ? (
                 savat.map((s,idx)=>{
                   const a=!!num(s.Narxi),b=!!num(s.Narx_som);const ne=triedSave&&!!s.Mahsulot_ID&&!!s.Soni&&((!a&&!b)||(a&&b));
-                  return <MobileProductRow key={s.id} s={s} idx={idx} mMap={mMap} onUpdate={updateItem} onRemove={id=>setSavat(p=>p.filter(r=>r.id!==id))} mItems={mItems} chegirmaHa={chegirmaHa} narxError={ne} onAddNew={(rowId,name)=>setNewProd({ name, ombor: omborlar[0]?.Ombor_ID || "", onDone:(id)=>updateItem(rowId,"Mahsulot_ID",id) })}/>;
+                  return <MobileProductRow key={s.id} s={s} idx={idx} mMap={mMap} onUpdate={updateItem} onRemove={id=>setSavat(p=>p.filter(r=>r.id!==id))} mItems={mItems} chegirmaHa={chegirmaHa} narxError={ne} onAddNew={(rowId,name)=>setNewProd({ name, ombor: addOmborEff || omborlar[0]?.Ombor_ID || "", onDone:(id)=>updateItem(rowId,"Mahsulot_ID",id) })}/>;
                 })
               ) : (
                 savat.map((s,idx)=>{
@@ -1114,7 +1139,7 @@ export default function XaridPage() {
                   <div key={s.id} style={{marginBottom:bothFilled?2:8}}>
                   <div style={{display:"flex",alignItems:"center",gap:8}}>
                     <span style={{width:28,flexShrink:0,textAlign:"center",fontSize:13,fontWeight:700,color:"var(--text-3)"}}>{idx+1}</span>
-                    <div style={{flex:3,minWidth:0}}><SearchSelect items={mItems} value={s.Mahsulot_ID} onChange={v=>updateItem(s.id,"Mahsulot_ID",v)} placeholder="Mahsulot..." onAddNew={(name)=>setNewProd({ name, ombor: omborlar[0]?.Ombor_ID || "", onDone:(id)=>updateItem(s.id,"Mahsulot_ID",id) })}/></div>
+                    <div style={{flex:3,minWidth:0}}><SearchSelect items={mItems} value={s.Mahsulot_ID} onChange={v=>updateItem(s.id,"Mahsulot_ID",v)} placeholder="Mahsulot..." onAddNew={(name)=>setNewProd({ name, ombor: addOmborEff || omborlar[0]?.Ombor_ID || "", onDone:(id)=>updateItem(s.id,"Mahsulot_ID",id) })}/></div>
                     <XBlokIzoh s={s} mMap={mMap} style={{flexShrink:0,whiteSpace:"nowrap"}}/>
                     {s.Blok!==undefined
                       ? <div style={{width:savat.some(r=>r.Blok!==undefined)?150:90,flexShrink:0}}><XBlokDona s={s} onUpdate={updateItem} style={{padding:"10px 4px",border:"1px solid var(--border)",borderRadius:"var(--radius)",fontSize:13,fontWeight:600}}/></div>
@@ -1206,7 +1231,7 @@ export default function XaridPage() {
       <ProductDrawer
         open={!!newProd}
         onClose={() => setNewProd(null)}
-        omborlar={omborlar}
+        omborlar={tanlovOmborlar}
         editTarget={null}
         initialNomi={newProd?.name || ""}
         defaultOmborId={newProd?.ombor || ""}
