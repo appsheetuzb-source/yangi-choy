@@ -222,6 +222,19 @@ export async function fetchSheets(ranges: string[]): Promise<Record<string, Shee
   return out;
 }
 
+// Aniq raqam kerak bo'lganda (masalan hozirgi qoldiq): FRESH dan eski jadval tarmoqdan KUTIB olinadi —
+// fetchSheets kabi 30 daqiqagacha eski kesh qaytmaydi. Yangilari keshdan.
+export async function fetchSheetsYangi(ranges: string[]): Promise<Record<string, SheetData>> {
+  const out: Record<string, SheetData> = {};
+  const need = ranges.filter((r) => ageOf(r) >= FRESH);
+  for (const r of ranges) if (!need.includes(r)) out[r] = cachedData(r)!;
+  if (need.length > 0) {
+    const ps = fetchRangesNow(need);
+    for (const r of need) out[r] = await ps[r];
+  }
+  return out;
+}
+
 // Yozish operatsiyalaridan keyin chaqiriladi — keshni tozalaydi (keyingi fetch fresh bo'ladi)
 export function afterWrite(sheetName: string) {
   deleteRangeCache(sheetName);

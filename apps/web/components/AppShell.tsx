@@ -8,6 +8,7 @@ import { oynaNomi } from "@/lib/oynalar";
 import Sidebar from "./Sidebar";
 import SaveToast from "./SaveToast";
 import InstallPromptToast from "./InstallPromptToast";
+import YangiVersiya from "./YangiVersiya";
 import { useNoStepperScroll } from "@/lib/use-no-stepper-scroll";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -58,6 +59,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </div>
       <SaveToast />
+      {/* Yangi deploy chiqqan, bu oynada esa eski nusxa ochiq — «Dastur yangilandi» */}
+      <YangiVersiya />
       {/* "Ilovani o'rnatish" taklifi — tizimga kirgan foydalanuvchiga (o'ng pastda) */}
       <InstallPromptToast key={user.id} userId={user.id} />
     </>

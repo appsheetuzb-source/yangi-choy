@@ -11,6 +11,11 @@ const nextConfig: NextConfig = {
   // bloklaydi (shu sababli LAN IP'da sahifa hidratsiya bo'lmay spinner qotardi). Production'ga ta'siri yo'q.
   allowedDevOrigins: ["192.168.150.105", "192.168.*.*", "10.*.*.*", "172.16.*.*"],
 
+  // Har deployning versiyasi (GitHub Actions'da GITHUB_SHA) — brauzer kodiga ham, serverga ham build paytida yoziladi.
+  // Telefonda dasturning eski nusxasi kunlab ochiq qolsa (sahifa almashtirilmay — Next.js faqat sahifa o'tishida qayta
+  // yuklaydi), components/YangiVersiya.tsx /api/health dagi versiyaga solishtirib «Dastur yangilandi» deydi. Lokalda — bo'sh.
+  env: { NEXT_PUBLIC_VERSIYA: process.env.GITHUB_SHA?.slice(0, 12) || process.env.VERSIYA || "" },
+
   // Kichik VPS'da build xotirasini kamaytirish (lokalda allaqachon tekshiriladi)
   typescript: { ignoreBuildErrors: true },
 

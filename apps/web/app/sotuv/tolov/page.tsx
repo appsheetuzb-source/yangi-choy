@@ -1001,18 +1001,19 @@ export default function SotuvTolovPage() {
         <div style={modalOverlay} onClick={() => setEditTarget(null)}>
           <div style={modalBox} onClick={e => e.stopPropagation()}>
             {isMobile && <div style={{ width: 40, height: 4, borderRadius: 2, background: "var(--border)", margin: "12px auto 0" }}/>}
-            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "18px 20px", borderBottom: "1px solid var(--border)" }}>
-              <h2 style={{ fontSize: 16, fontWeight: 800 }}>To&apos;lovni tahrirlash</h2>
-              <span style={{ flex: 1 }}/>
-              <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}>
+            {/* Telefonda ikki qator: nom + X, ostida Sana va Vaqt — tor ekranda X tugmasi chetdan chiqib ketmasin */}
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: isMobile ? "wrap" : undefined, padding: "18px 20px", borderBottom: "1px solid var(--border)" }}>
+              <h2 style={{ fontSize: 16, fontWeight: 800, ...(isMobile ? { flex: "1 1 auto", minWidth: 0 } : {}) }}>To&apos;lovni tahrirlash</h2>
+              {!isMobile && <span style={{ flex: 1 }}/>}
+              <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0, ...(isMobile ? { order: 2, flex: "1 1 40%" } : {}) }}>
                 <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text-3)", textAlign: "center" }}>Sana</span>
-                <input type="date" value={editSana} onChange={e => setEditSana(e.target.value)} style={{ fontSize: 12, fontWeight: 600, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: "var(--radius)", outline: "none", textAlign: "center" }} />
+                <input type="date" value={editSana} onChange={e => setEditSana(e.target.value)} style={{ fontSize: 12, fontWeight: 600, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: "var(--radius)", outline: "none", textAlign: "center", ...(isMobile ? { width: "100%", boxSizing: "border-box" } : {}) }} />
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 2, flexShrink: 0, ...(isMobile ? { order: 3, flex: "1 1 40%" } : {}) }}>
                 <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text-3)", textAlign: "center" }}>Vaqt</span>
-                <input type="time" step="1" value={editVaqt} onChange={e => setEditVaqt(e.target.value)} style={{ fontSize: 12, fontWeight: 600, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: "var(--radius)", outline: "none", textAlign: "center", color: "var(--text-3)" }} />
+                <input type="time" step="1" value={editVaqt} onChange={e => setEditVaqt(e.target.value)} style={{ fontSize: 12, fontWeight: 600, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: "var(--radius)", outline: "none", textAlign: "center", color: "var(--text-3)", ...(isMobile ? { width: "100%", boxSizing: "border-box" } : {}) }} />
               </div>
-              <button onClick={() => setEditTarget(null)} style={{ width: 32, height: 32, flexShrink: 0, borderRadius: 8, border: "1px solid var(--border)", background: "var(--white)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <button onClick={() => setEditTarget(null)} style={{ width: 32, height: 32, flexShrink: 0, ...(isMobile ? { order: 1 } : {}), borderRadius: 8, border: "1px solid var(--border)", background: "var(--white)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/></svg>
               </button>
             </div>

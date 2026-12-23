@@ -17,6 +17,8 @@ import { mijozLedger, mijozLedgerMalumoti, ledgerNuqta, holatMatni } from "@/lib
 import { sotuvTasdiqXabari } from "@/lib/telegram-xabar";
 import { useParams, useRouter } from "next/navigation";
 import LiveClock from "@/components/LiveClock";
+import QoldiqBelgi from "@/components/QoldiqBelgi";
+import { useQoldiq } from "@/lib/useQoldiq";
 import IzohSelect from "@/components/IzohSelect";
 import { useIzohOptions } from "@/lib/useIzohOptions";
 
@@ -394,6 +396,8 @@ export default function SotuvDetailPage() {
   const [sotuv, setSotuv]             = useState<Sotuv|null>(null);
   const [savatSom, setSavatSom]       = useState<SotuvSavatRow[]>([]);
   const [savatDollar, setSavatDollar] = useState<SotuvSavatDollarRow[]>([]);
+  // Mahsulot qatorida «Bor: N» — qator ayirilgan ombordagi hozirgi qoldiq (lib/useQoldiq.ts); savat o'zgarsa yangilanadi
+  const qoldiqH = useQoldiq(true, savatSom, savatDollar);
   const [savatSearch, setSavatSearch] = useState("");
   const [agentlar, setAgentlar]       = useState<Foydalanuvchi[]>([]);
   const [aMap, setAMap]               = useState<Record<string,string>>({});
@@ -1449,7 +1453,7 @@ export default function SotuvDetailPage() {
               if(isMobile) return (
                 <div key={s.Savat_ID||i} style={{padding:"12px 16px",borderBottom:i<savatSom.length-1?"1px solid var(--border)":"none",background:isEdit?"#f0f9ff":"transparent"}}>
                   <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8,marginBottom:8}}>
-                    <div style={{minWidth:0}}><span style={{fontSize:14,fontWeight:700,minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{i+1}. {m?.Nomi||"—"}</span>{s.Vaqt&&s.Vaqt.includes(":")&&<span style={{display:"block",fontSize:11,color:"var(--text-3)",fontWeight:500,marginTop:2}}>{s.Vaqt}</span>}</div>
+                    <div style={{minWidth:0}}><span style={{fontSize:14,fontWeight:700,minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{i+1}. {m?.Nomi||"—"}</span><span style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:2}}>{s.Vaqt&&s.Vaqt.includes(":")&&<span style={{fontSize:11,color:"var(--text-3)",fontWeight:500}}>{s.Vaqt}</span>}<QoldiqBelgi bor={qoldiqH.omborda(s.Ombor_ID,s.Mahsulot_ID)} birlik={birlikOf(m)} style={{padding:"1px 7px",fontSize:10.5}}/></span></div>
                     <div style={{display:"flex",gap:4,flexShrink:0}}>
                       {isEdit?(<>
                         <button onClick={handleEditSomSave} disabled={editSomSaving} style={{width:30,height:30,borderRadius:8,border:"none",background:"#dcfce7",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",color:"#16a34a"}}>{editSomSaving?<span className="spinner" style={{width:12,height:12}}/>:<svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7"/></svg>}</button>
@@ -1485,7 +1489,7 @@ export default function SotuvDetailPage() {
                   <span style={{fontSize:13,color:"var(--text-3)"}}>{i+1}</span>
                   {isEdit
                     ? <SearchSelect items={mhItems} value={editSomMahsulot} onChange={v=>{setEditSomMahsulot(v);const mm=mMap[v];if(mm)setEditSomNarx(mm.Sotuv_som||editSomNarx);}} placeholder="Mahsulot..."/>
-                    : <div style={{minWidth:0}}><span style={{fontSize:14,fontWeight:600}}>{m?.Nomi||"—"}</span>{s.Vaqt&&s.Vaqt.includes(":")&&<span style={{display:"block",fontSize:11,color:"var(--text-3)",fontWeight:500,marginTop:2}}>{s.Vaqt}</span>}</div>}
+                    : <div style={{minWidth:0}}><span style={{fontSize:14,fontWeight:600}}>{m?.Nomi||"—"}</span><span style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:2}}>{s.Vaqt&&s.Vaqt.includes(":")&&<span style={{fontSize:11,color:"var(--text-3)",fontWeight:500}}>{s.Vaqt}</span>}<QoldiqBelgi bor={qoldiqH.omborda(s.Ombor_ID,s.Mahsulot_ID)} birlik={birlikOf(m)} style={{padding:"1px 7px",fontSize:10.5}}/></span></div>}
                   {isEdit
                     ? <div style={{minWidth:0}}>
                         <input type="number" autoFocus value={editSomSoni} onChange={e=>setEditSomSoni(e.target.value)} style={{width:"100%",boxSizing:"border-box",padding:"6px 10px",border:"1.5px solid var(--primary)",borderRadius:"var(--radius)",fontSize:13,fontWeight:700,outline:"none",textAlign:"center"}}/>
@@ -1680,7 +1684,7 @@ export default function SotuvDetailPage() {
             if(isMobile) return (
               <div key={s.Savat_ID||i} style={{padding:"12px 16px",borderBottom:i<savatDollar.length-1?"1px solid var(--border)":"none",background:isEdit?"#eff6ff":"transparent"}}>
                 <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8,marginBottom:8}}>
-                  <span style={{fontSize:14,fontWeight:700,minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{i+1}. {m?.Nomi||"—"}</span>
+                  <div style={{minWidth:0}}><span style={{fontSize:14,fontWeight:700,minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{i+1}. {m?.Nomi||"—"}</span><span style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:2}}>{s.Vaqt&&s.Vaqt.includes(":")&&<span style={{fontSize:11,color:"var(--text-3)",fontWeight:500}}>{s.Vaqt}</span>}<QoldiqBelgi bor={qoldiqH.omborda(s.Ombor_ID,s.Mahsulot_ID)} birlik={birlikOf(m)} style={{padding:"1px 7px",fontSize:10.5}}/></span></div>
                   <div style={{display:"flex",gap:4,flexShrink:0}}>
                     {isEdit?(<>
                       <button onClick={handleEditDollarSave} disabled={editDollarSaving} style={{width:30,height:30,borderRadius:8,border:"none",background:"#dcfce7",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",color:"#16a34a"}}>{editDollarSaving?<span className="spinner" style={{width:12,height:12}}/>:<svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7"/></svg>}</button>
@@ -1716,7 +1720,7 @@ export default function SotuvDetailPage() {
                 <span style={{fontSize:13,color:"var(--text-3)"}}>{i+1}</span>
                 {isEdit
                   ? <SearchSelect items={mhItems} value={editDollarMahsulot} onChange={v=>{setEditDollarMahsulot(v);const mm=mMap[v];if(mm)setEditDollarNarx(mm.Sotuv_dollar||editDollarNarx);}} placeholder="Mahsulot..."/>
-                  : <div style={{minWidth:0}}><span style={{fontSize:14,fontWeight:600}}>{m?.Nomi||"—"}</span>{s.Vaqt&&s.Vaqt.includes(":")&&<span style={{display:"block",fontSize:11,color:"var(--text-3)",fontWeight:500,marginTop:2}}>{s.Vaqt}</span>}</div>}
+                  : <div style={{minWidth:0}}><span style={{fontSize:14,fontWeight:600}}>{m?.Nomi||"—"}</span><span style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:2}}>{s.Vaqt&&s.Vaqt.includes(":")&&<span style={{fontSize:11,color:"var(--text-3)",fontWeight:500}}>{s.Vaqt}</span>}<QoldiqBelgi bor={qoldiqH.omborda(s.Ombor_ID,s.Mahsulot_ID)} birlik={birlikOf(m)} style={{padding:"1px 7px",fontSize:10.5}}/></span></div>}
                 {isEdit
                   ? <div style={{minWidth:0}}>
                       <input type="number" autoFocus value={editDollarSoni} onChange={e=>setEditDollarSoni(e.target.value)} style={{width:"100%",boxSizing:"border-box",padding:"6px 10px",border:"1.5px solid #2563eb",borderRadius:"var(--radius)",fontSize:13,fontWeight:700,outline:"none",textAlign:"center"}}/>

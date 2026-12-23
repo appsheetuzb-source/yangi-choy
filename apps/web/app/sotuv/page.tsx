@@ -13,6 +13,8 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { birlikOf, fmtSon } from "@/lib/birlik";
 import { blokdagiDona, blokMosla, blokYukla, blokSaqla, blokMatn } from "@/lib/blok";
 import { somSumma } from "@/lib/summa";
+import { useQoldiq } from "@/lib/useQoldiq";
+import QoldiqBelgi from "@/components/QoldiqBelgi";
 import { qidiruvMos } from "@/lib/qidiruv";
 import { belgiYoz } from "@/lib/belgi";
 import { savatAlmashtir, savatOqi, savatTekshir, type Urinish } from "@/lib/savat-yoz";
@@ -92,9 +94,10 @@ function nowStr() {
   return { sana:`${dd}.${mm}.${yy}`, oy:String(t.getMonth()+1), yil:yy, vaqt:`${hh}:${mi}:${ss}` };
 }
 
-function SearchSelect({ items, value, onChange, placeholder, borderColor, compact, onAddNew, addLabel }: {
+function SearchSelect({ items, value, onChange, placeholder, borderColor, compact, onAddNew, addLabel, oxirida }: {
   items:{id:string;label:string}[]; value:string; onChange:(id:string)=>void; placeholder?:string; borderColor?:string; compact?:boolean;
   onAddNew?:(query:string)=>void; addLabel?:string;
+  oxirida?:React.ReactNode;   // maydon ichida, o'ng chetda (masalan «Bor: 120 dona»)
 }) {
   const [q,setQ]=useState(""); const [open,setOpen]=useState(false); const ref=useRef<HTMLDivElement>(null);
   const [pos,setPos]=useState<{left:number;width:number;top?:number;bottom?:number;listMaxH:number}|null>(null);
@@ -126,7 +129,8 @@ function SearchSelect({ items, value, onChange, placeholder, borderColor, compac
     <div ref={ref} style={{position:"relative"}}>
       <div onClick={()=>{ if(!open) place(); setOpen(o=>!o); setQ(""); }}
         style={{display:"flex",alignItems:"center",justifyContent:compact?"flex-start":"space-between",gap:compact?3:6,padding:compact?"8px 7px":"10px 14px",background:"var(--bg)",border:`1px solid ${borderColor||"var(--border)"}`,borderRadius:"var(--radius)",cursor:"pointer",fontSize:compact?13:14,fontWeight:selected?400:600,color:selected?"var(--text)":"var(--text-2)"}}>
-        <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0}}>{selected?selected.label:placeholder||"Tanlang..."}</span>
+        <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0,flex:oxirida?1:undefined}}>{selected?selected.label:placeholder||"Tanlang..."}</span>
+        {oxirida}
         <svg width={compact?11:14} height={compact?11:14} fill="none" stroke="currentColor" viewBox="0 0 24 24" style={{color:"var(--text-3)",transform:open?"rotate(180deg)":"none",transition:"transform .15s",flexShrink:0}}>
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/>
         </svg>
@@ -301,19 +305,23 @@ function BlokIzoh({s,mMap,qatorda}:{s:SavatItem; mMap:Record<string,Mahsulot>; q
   );
 }
 
-function SavatEditor({items,onUpdate,onRemove,onAddSom,onAddDollar,jamiS,jamiD,kursVal,onKursChange,isMobile,somItems,dollarItems,mMap,onAddNewProduct,showDollar=true}:{
+function SavatEditor({items,onUpdate,onRemove,onAddSom,onAddDollar,jamiS,jamiD,kursVal,onKursChange,isMobile,somItems,dollarItems,mMap,onAddNewProduct,showDollar=true,qoldiq,qoldiqSoni}:{
   items:SavatItem[]; onUpdate:(id:string,f:keyof SavatItem,v:string)=>void;
   onRemove:(id:string)=>void; onAddSom:()=>void; onAddDollar:()=>void; jamiS:number; jamiD:number;
   kursVal:string; onKursChange:(v:string)=>void; isMobile:boolean;
   somItems:{id:string;label:string}[]; dollarItems:{id:string;label:string}[]; mMap:Record<string,Mahsulot>;
   onAddNewProduct?:(query:string, select:(id:string)=>void)=>void;
   showDollar?:boolean;
+  qoldiq?:(mahsulotId:string)=>number|undefined;   // hozirgi qoldiq (lib/useQoldiq.ts)
+  qoldiqSoni?:boolean;                              // kiritilgan miqdor qoldiqdan oshsa — qizil (yangi sotuvda)
 }) {
   const somRows    = items.filter(i=>i.valyuta==="som");
   const dollarRows = items.filter(i=>i.valyuta==="dollar");
   // Bo'limda blok rejimidagi qator bormi — MIQDOR ustuni kengligi shunga qarab (savatGrid)
   const somBlok    = somRows.some(i=>i.Blok!==undefined);
   const dollarBlok = dollarRows.some(i=>i.Blok!==undefined);
+  // «Bor: N» — kompyuterda mahsulot maydoni ichida (o'ng chetda), telefonda qator ostida
+  const qb=(s:SavatItem)=>qoldiq&&s.Mahsulot_ID?<QoldiqBelgi bor={qoldiq(s.Mahsulot_ID)} soni={qoldiqSoni?num(s.Soni):undefined} birlik={birlikOf(mMap[s.Mahsulot_ID])}/>:null;
   return (
     <div>
       {/* So'm section */}
@@ -342,7 +350,9 @@ function SavatEditor({items,onUpdate,onRemove,onAddSom,onAddDollar,jamiS,jamiD,k
               {jS
                 ? <span title={bc?("Tan narx: "+minNarxInfo(s,kursVal,mMap).izoh):undefined} style={{minWidth:0,fontSize:13,fontWeight:800,textAlign:"right",color:bc?"#ef4444":"#16a34a",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{bc?"past!":jS.toLocaleString("ru-RU")}</span>
                 : <button onClick={()=>onRemove(s.id)} title="O'chirish" style={{justifySelf:"end",width:30,height:28,borderRadius:6,border:"1px solid #fecaca",background:"#fef2f2",color:"#ef4444",cursor:"pointer",fontSize:18,fontWeight:700,lineHeight:1,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>−</button>}
-              <BlokIzoh s={s} mMap={mMap}/>
+              {s.Mahsulot_ID&&(qoldiq||s.Blok!==undefined)&&(
+                <div style={{gridColumn:"2 / -1",display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}><BlokIzoh s={s} mMap={mMap}/>{qb(s)}</div>
+              )}
             </div>
           );
           return (
@@ -350,7 +360,7 @@ function SavatEditor({items,onUpdate,onRemove,onAddSom,onAddDollar,jamiS,jamiD,k
               <span style={{fontSize:13,fontWeight:700,color:"var(--text-3)",textAlign:"center"}}>{idx+1}</span>
               <div style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
                 <div style={{flex:1,minWidth:0}}>
-                  <SearchSelect items={somItems} value={s.Mahsulot_ID} onChange={v=>onUpdate(s.id,"Mahsulot_ID",v)} placeholder="Mahsulot..." onAddNew={onAddNewProduct?((q:string)=>onAddNewProduct(q,(id:string)=>onUpdate(s.id,"Mahsulot_ID",id))):undefined} addLabel="Yangi mahsulot qo'shish"/>
+                  <SearchSelect items={somItems} value={s.Mahsulot_ID} onChange={v=>onUpdate(s.id,"Mahsulot_ID",v)} placeholder="Mahsulot..." oxirida={qb(s)} onAddNew={onAddNewProduct?((q:string)=>onAddNewProduct(q,(id:string)=>onUpdate(s.id,"Mahsulot_ID",id))):undefined} addLabel="Yangi mahsulot qo'shish"/>
                 </div>
                 <BlokIzoh s={s} mMap={mMap} qatorda/>
               </div>
@@ -398,7 +408,9 @@ function SavatEditor({items,onUpdate,onRemove,onAddSom,onAddDollar,jamiS,jamiD,k
               {jU
                 ? <span style={{minWidth:0,fontSize:13,fontWeight:800,textAlign:"right",color:bc?"#ef4444":"#2563eb",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{bc?"past!":fmtUsd(jU)}</span>
                 : <button onClick={()=>onRemove(s.id)} title="O'chirish" style={{justifySelf:"end",width:30,height:28,borderRadius:6,border:"1px solid #fecaca",background:"#fef2f2",color:"#ef4444",cursor:"pointer",fontSize:18,fontWeight:700,lineHeight:1,display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>−</button>}
-              <BlokIzoh s={s} mMap={mMap}/>
+              {s.Mahsulot_ID&&(qoldiq||s.Blok!==undefined)&&(
+                <div style={{gridColumn:"2 / -1",display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}><BlokIzoh s={s} mMap={mMap}/>{qb(s)}</div>
+              )}
             </div>
           );
           return (
@@ -406,7 +418,7 @@ function SavatEditor({items,onUpdate,onRemove,onAddSom,onAddDollar,jamiS,jamiD,k
               <span style={{fontSize:13,fontWeight:700,color:"var(--text-3)",textAlign:"center"}}>{idx+1}</span>
               <div style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
                 <div style={{flex:1,minWidth:0}}>
-                  <SearchSelect items={dollarItems} value={s.Mahsulot_ID} onChange={v=>onUpdate(s.id,"Mahsulot_ID",v)} placeholder="Mahsulot..." onAddNew={onAddNewProduct?((q:string)=>onAddNewProduct(q,(id:string)=>onUpdate(s.id,"Mahsulot_ID",id))):undefined} addLabel="Yangi mahsulot qo'shish"/>
+                  <SearchSelect items={dollarItems} value={s.Mahsulot_ID} onChange={v=>onUpdate(s.id,"Mahsulot_ID",v)} placeholder="Mahsulot..." oxirida={qb(s)} onAddNew={onAddNewProduct?((q:string)=>onAddNewProduct(q,(id:string)=>onUpdate(s.id,"Mahsulot_ID",id))):undefined} addLabel="Yangi mahsulot qo'shish"/>
                 </div>
                 <BlokIzoh s={s} mMap={mMap} qatorda/>
               </div>
@@ -506,6 +518,8 @@ export default function SotuvPage() {
   const [detailSotuv, setDetailSotuv]   = useState<Sotuv|null>(null);
   const [editMijoz, setEditMijoz]       = useState("");
   const [editAgent, setEditAgent]       = useState("");
+  // Sotuv formasida «Bor: N» — shu agent sotganda ayiriladigan ombordagi hozirgi qoldiq; forma ochilganda yangilanadi
+  const qoldiqH = useQoldiq(addOpen||!!detailSotuv, `${addOpen}|${detailSotuv?.Sotuv_ID||""}`);
   const [editIzoh, setEditIzoh]         = useState("");
   const [addSana, setAddSana]             = useState("");   // YYYY-MM-DD, bo'sh = bugun
   const [editSana, setEditSana]           = useState("");   // YYYY-MM-DD
@@ -1585,7 +1599,8 @@ export default function SotuvPage() {
               )}
 
               <div style={{borderTop:"1px solid var(--border)",paddingTop:12}}>
-                <SavatEditor items={savat} onUpdate={updateItem} onRemove={id=>setSavat(p=>p.filter(r=>r.id!==id))} onAddSom={addSomItem} onAddDollar={addDollarItem} jamiS={jamiSom} jamiD={jamiDollar} kursVal={addKurs} onKursChange={setAddKurs} isMobile={savatMobile} somItems={mhSomItems} dollarItems={mhDollarItems} mMap={mMap} onAddNewProduct={openNewMahsulot} showDollar={isAdmin}/>
+                <SavatEditor items={savat} onUpdate={updateItem} onRemove={id=>setSavat(p=>p.filter(r=>r.id!==id))} onAddSom={addSomItem} onAddDollar={addDollarItem} jamiS={jamiSom} jamiD={jamiDollar} kursVal={addKurs} onKursChange={setAddKurs} isMobile={savatMobile} somItems={mhSomItems} dollarItems={mhDollarItems} mMap={mMap} onAddNewProduct={openNewMahsulot} showDollar={isAdmin}
+                  qoldiq={mid=>qoldiqH.manbada(addAgent,mid,mMap[mid]?.Ombor_ID)} qoldiqSoni/>
               </div>
               <div>
                 <label style={{fontSize:12,fontWeight:600,color:"var(--text-2)",display:"block",marginBottom:6}}>Izoh</label>
@@ -1731,7 +1746,8 @@ export default function SotuvPage() {
                 )}
               </div>
               <div style={{borderTop:"1px solid var(--border)",paddingTop:12}}>
-                <SavatEditor items={editSavat} onUpdate={updateEditItem} onRemove={id=>setEditSavat(p=>p.filter(r=>r.id!==id))} onAddSom={addSomEditItem} onAddDollar={addDollarEditItem} jamiS={editJamiSom} jamiD={editJamiDollar} kursVal={editKurs} onKursChange={setEditKurs} isMobile={savatMobile} somItems={mhSomItems} dollarItems={mhDollarItems} mMap={mMap} onAddNewProduct={openNewMahsulot} showDollar={isAdmin}/>
+                <SavatEditor items={editSavat} onUpdate={updateEditItem} onRemove={id=>setEditSavat(p=>p.filter(r=>r.id!==id))} onAddSom={addSomEditItem} onAddDollar={addDollarEditItem} jamiS={editJamiSom} jamiD={editJamiDollar} kursVal={editKurs} onKursChange={setEditKurs} isMobile={savatMobile} somItems={mhSomItems} dollarItems={mhDollarItems} mMap={mMap} onAddNewProduct={openNewMahsulot} showDollar={isAdmin}
+                  qoldiq={mid=>qoldiqH.manbada(editAgent,mid,mMap[mid]?.Ombor_ID)}/>
               </div>
               <div>
                 <label style={{fontSize:12,fontWeight:600,color:"var(--text-2)",display:"block",marginBottom:6}}>Izoh</label>
