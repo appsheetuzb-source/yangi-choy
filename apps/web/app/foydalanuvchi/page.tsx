@@ -42,19 +42,23 @@ const EMPTY: Foydalanuvchi = {
 };
 
 // Saqlanadigan Oynalar qiymati: standart bilan bir xil — bo'sh (lavozim bo'yicha); aks holda menyu tartibida "a,b,c".
-// Adminda ro'yxat ta'sir qilmaydi (hamma oyna ochiq), lekin o'chirilmaydi: Admin2 vaqtincha Admin qilinib, keyin
-// qaytarilsa avvalgi cheklovi tiklanadi — bo'shatilsa unga barcha oynalar ochilib qolardi
+// Admin uchun ham shunday: belgilangan ro'yxat unga ham ishlaydi (lib/auth.ts ruxsatliOynalar)
 function oynalarQiymati(lavozim: string, tanlov: string[] | null): string {
-  if (tanlov === null || (!boshAdminmi(lavozim) && standartmi(tanlov, lavozim))) return "";
+  if (tanlov === null || standartmi(tanlov, lavozim)) return "";
   return BERILADIGAN_OYNALAR.map(o => o.href).filter(h => tanlov.includes(h)).join(",");
 }
 
-// Ro'yxat/batafsil oynasi uchun qisqa izoh
+// Ro'yxat/batafsil oynasi uchun qisqa izoh. Adminga «Foydalanuvchi» oynasi har doim ochiq — ro'yxatda ham ko'rinadi
 function oynalarIzohi(u: Foydalanuvchi): string {
-  if (boshAdminmi(u.Lavozim)) return "Hammasi (Admin)";
+  const admin = boshAdminmi(u.Lavozim);
   const r = parseOynalar(u.Oynalar);
-  if (r === null) return u.Lavozim === ADMIN2 ? "Hammasi (Foydalanuvchi oynasidan tashqari)" : "Standart (lavozim bo'yicha)";
-  return r.length ? r.map(oynaNomi).join(", ") : "Hech biri";
+  if (r === null) {
+    if (admin) return "Hammasi (Foydadan tashqari)";
+    return u.Lavozim === ADMIN2 ? "Hammasi (Foyda va Foydalanuvchi oynalaridan tashqari)" : "Standart (lavozim bo'yicha)";
+  }
+  const nomlar = r.map(oynaNomi);
+  if (admin) nomlar.push(oynaNomi("/foydalanuvchi"));
+  return nomlar.length ? nomlar.join(", ") : "Hech biri";
 }
 
 type TgHolat = { holat: Record<string, { token: boolean }>; asosiyBot: boolean };
@@ -142,6 +146,9 @@ export default function FoydalanuvchiPage() {
   // Ombor_ID — vergul bilan ajratilgan ro'yxat (bir nechta ombor)
   const omborNomi = (ids: string) => parseOmborIds(ids)
     .map(id => omborlar.find(o => o.Ombor_ID === id)?.Nomi || id).join(", ");
+  // Ro'yxat/batafsil uchun: Admin/Admin2 ga ombor tanlanmagan — cheklov yo'q (lib/auth.ts omborCheklovi)
+  const omborIzohi = (u: Foydalanuvchi) => omborNomi(u.Ombor_ID)
+    || (boshAdminmi(u.Lavozim) ? "Barcha omborlar" : u.Lavozim === ADMIN2 ? "Adminning omborlari" : "");
   const gaznaNomlar = (ids: string) => (ids || "").split(",").map(s => s.trim()).filter(Boolean)
     .map(id => { const g = gaznalar.find(x => x.Gazna_ID === id); return g ? g.Nomi + (g.Turi === "Dollar" ? " ($)" : "") : id; }).join(", ");
 
@@ -171,7 +178,7 @@ export default function FoydalanuvchiPage() {
   // Asl tanlov saqlanib turadi: lavozim adashib bosilib, qaytarilsa — cheklov yo'qolmaydi
   const joriyTanlov = useMemo(() => oynalarMosla(oynaTanlov, oynaRol, form.Lavozim), [oynaTanlov, oynaRol, form.Lavozim]);
   // Qo'lda belgilashda kamida bitta oyna (hammasini olib tashlash = standartga qaytish emas)
-  const oynaBosh = !boshAdminmi(form.Lavozim) && joriyTanlov !== null && joriyTanlov.length === 0;
+  const oynaBosh = joriyTanlov !== null && joriyTanlov.length === 0;
   // Foydalanuvchilar o'zgarsa do'kon omborlari to'plamidan (lib/ombor-transfer.ts shopWarehouseSet) chiqadigan va unga
   // qo'shiladigan omborlar: to'plam o'zgarsa Mahsulot va Omborlar oynalaridagi qoldiqlar boshqacha hisoblanadi
   const omborFarqi = useCallback((keyingi: Foydalanuvchi[]) => {
@@ -356,7 +363,7 @@ export default function FoydalanuvchiPage() {
 
                 {filtered.map(u => (
                   <UserRow key={u.Foydalanuvchi_ID} user={u} isMobile={isMobile}
-                    omborNomi={omborNomi(u.Ombor_ID)}
+                    omborNomi={omborIzohi(u)}
                     onView={() => setDetailTarget(u)}
                     onEdit={() => openEdit(u)}
                     onDelete={() => setDeleteTarget(u)} />
@@ -413,9 +420,10 @@ export default function FoydalanuvchiPage() {
               <OynalarBolimi lavozim={form.Lavozim} tanlov={joriyTanlov} bosh={oynaBosh}
                 setTanlov={v => { setOynaTanlov(v); setOynaRol(form.Lavozim); }} />
 
-              {/* Ombor — ixtiyoriy. Admin/Admin2 barcha omborlarni ko'radi (bitta standart ombor tanlanadi, bekor qilish mumkin);
-                  boshqalarga bir nechta ombor biriktiriladi (vergul bilan saqlanadi) — ular FAQAT shu omborlarni ko'radi.
-                  Birinchi tanlangan — asosiy ombor: inventar va sotuvda ayirish shu bo'yicha (lib/ombor-transfer.ts) */}
+              {/* Ombor — bir nechta ombor tanlanadi (vergul bilan saqlanadi): foydalanuvchi FAQAT shu omborlarni ko'radi,
+                  Admin/Admin2 ham (lib/auth.ts omborCheklovi). Admin/Admin2 ga tanlanmasa — barcha omborlar (Admin2 ga —
+                  asosiy Adminning omborlari); boshqalarga tanlanmasa — hech qaysi. Birinchi tanlangan — asosiy ombor:
+                  inventar va sotuvda ayirish shu bo'yicha, Admin uchun — yangi mahsulot standarti (lib/ombor-transfer.ts) */}
               {omborlar.length > 0 && (() => {
                 const adminRol = adminHuquqi(form.Lavozim);
                 const tanlangan = parseOmborIds(form.Ombor_ID);
@@ -425,17 +433,16 @@ export default function FoydalanuvchiPage() {
                     <div className="pill-group">
                       {omborlar.map(o => {
                         const tartib = tanlangan.indexOf(o.Ombor_ID);
-                        const active = adminRol ? tartib === 0 : tartib >= 0;
+                        const active = tartib >= 0;
                         return (
                           <button key={o.Ombor_ID} type="button"
                             className={`pill ${active ? "pill--active" : ""}`}
                             onClick={() => setForm(p => {
                               const cur = parseOmborIds(p.Ombor_ID);
-                              if (adminRol) return { ...p, Ombor_ID: cur[0] === o.Ombor_ID ? "" : o.Ombor_ID };
                               const next = cur.includes(o.Ombor_ID) ? cur.filter(x => x !== o.Ombor_ID) : [...cur, o.Ombor_ID];
                               return { ...p, Ombor_ID: next.join(", ") };
                             })}>
-                            {!adminRol && active && tanlangan.length > 1 && (
+                            {active && tanlangan.length > 1 && (
                               <span style={{ fontSize: 10, fontWeight: 800, marginRight: 6, padding: "1px 6px", borderRadius: 10, background: "rgba(255,255,255,.28)" }}>
                                 {tartib + 1}
                               </span>
@@ -446,12 +453,16 @@ export default function FoydalanuvchiPage() {
                       })}
                     </div>
                     <p style={{ fontSize: 12, color: "var(--text-3)", marginTop: 8, lineHeight: 1.45 }}>
-                      {adminRol
-                        ? `${form.Lavozim} barcha omborlarni ko'radi. Tanlangan ombor — yangi mahsulot uchun standart (shart emas).`
-                        : tanlangan.length === 0
-                          ? "Ombor biriktirilmagan — foydalanuvchi hech qaysi omborni ko'rmaydi."
-                          : tanlangan.length === 1
-                            ? "Foydalanuvchi faqat shu omborni ko'radi. Yana ombor qo'shish mumkin."
+                      {tanlangan.length === 0
+                        ? adminRol
+                          ? form.Lavozim === ADMIN2
+                            ? "Ombor tanlanmagan — Adminning omborlari ko'rinadi (Adminga ham tanlanmagan bo'lsa — barcha omborlar)."
+                            : "Ombor tanlanmagan — barcha omborlarni ko'radi. Tanlansa — faqat tanlanganlarini."
+                          : "Ombor biriktirilmagan — foydalanuvchi hech qaysi omborni ko'rmaydi."
+                        : tanlangan.length === 1
+                          ? `Foydalanuvchi faqat shu omborni ko'radi. Yana ombor qo'shish mumkin.${adminRol ? " Barcha omborlarni ko'rishi uchun — tanlovni olib tashlang." : ""}`
+                          : adminRol
+                            ? "Foydalanuvchi faqat tanlangan omborlarni ko'radi. 1-ombor — asosiy: yangi mahsulot uchun standart."
                             : "Foydalanuvchi faqat tanlangan omborlarni ko'radi. 1-ombor — asosiy: sotuvlar shu ombordan hisoblanadi."}
                     </p>
                     {omborOgohi && (
@@ -579,7 +590,7 @@ export default function FoydalanuvchiPage() {
         const rows = [
           { label: "Pochta", value: u.Pochta },
           { label: "Telefon", value: u.Telefon },
-          { label: "Ombor", value: omborNomi(u.Ombor_ID) },
+          { label: "Ombor", value: omborIzohi(u) },
           { label: "Gazna", value: gaznaNomlar(u.Gazna_ID) },
           { label: "Oynalar", value: oynalarIzohi(u) },
           { label: "Telegram", value: String(u.Telegram_Chat || "").trim()
@@ -934,20 +945,16 @@ function OynalarBolimi({ lavozim, tanlov, setTanlov, bosh }: {
   setTanlov: (v: string[] | null) => void;
   bosh: boolean;
 }) {
-  if (boshAdminmi(lavozim)) return (
-    <div className="drawer__section">
-      <p className="drawer__section-label">Ko&apos;rinadigan oynalar</p>
-      <p style={{ fontSize: 12.5, color: "var(--text-3)", lineHeight: 1.45 }}>Admin barcha oynalarni ko&apos;radi.</p>
-    </div>
-  );
-  // Admin2 ochiq oynalarda Admin kabi BARCHA ma'lumotni ko'radi — "⚠ cheklov yo'q" belgisi unga ma'nosiz
+  // Admin va Admin2 ochiq oynalarda BARCHA ma'lumotni ko'radi — "⚠ cheklov yo'q" belgisi ularga ma'nosiz
+  const admin = boshAdminmi(lavozim);
   const admin2 = lavozim === ADMIN2;
+  const adminRol = admin || admin2;
   const joriy: readonly string[] = tanlov ?? standartOynalar(lavozim);
   const bosish = (href: string) => {
     const next = joriy.includes(href) ? joriy.filter(x => x !== href) : [...joriy, href];
     setTanlov(BERILADIGAN_OYNALAR.map(o => o.href).filter(h => next.includes(h)));
   };
-  const umumiyTanlangan = !admin2 && BERILADIGAN_OYNALAR.some(o => o.umumiy && joriy.includes(o.href));
+  const umumiyTanlangan = !adminRol && BERILADIGAN_OYNALAR.some(o => o.umumiy && joriy.includes(o.href));
   return (
     <div className="drawer__section">
       <p className="drawer__section-label">Ko&apos;rinadigan oynalar</p>
@@ -955,17 +962,17 @@ function OynalarBolimi({ lavozim, tanlov, setTanlov, bosh }: {
         {BERILADIGAN_OYNALAR.map(o => (
           <button key={o.href} type="button"
             className={`pill ${joriy.includes(o.href) ? "pill--active" : ""}`}
-            title={o.umumiy && !admin2 ? "Bu oynada foydalanuvchi bo'yicha cheklov yo'q — kompaniyaning barcha ma'lumoti ko'rinadi" : undefined}
+            title={o.umumiy && !adminRol ? "Bu oynada foydalanuvchi bo'yicha cheklov yo'q — kompaniyaning barcha ma'lumoti ko'rinadi" : undefined}
             onClick={() => bosish(o.href)}>
-            {o.label}{o.umumiy && !admin2 ? " ⚠" : ""}
+            {o.label}{o.umumiy && !adminRol ? " ⚠" : ""}
           </button>
         ))}
       </div>
       <p style={{ fontSize: 12, color: bosh ? "var(--red, #dc2626)" : "var(--text-3)", fontWeight: bosh ? 600 : 400, marginTop: 8, lineHeight: 1.45 }}>
         {bosh
-          ? "Kamida bitta oyna tanlang. Kirishni butunlay yopish uchun — Status: Nofaol."
+          ? admin ? "Kamida bitta oyna tanlang." : "Kamida bitta oyna tanlang. Kirishni butunlay yopish uchun — Status: Nofaol."
           : tanlov === null
-            ? admin2 ? "Hozir barcha oynalar ochiq. Yashirish uchun oynani bosing."
+            ? adminRol ? "Hozir Foydadan tashqari barcha oynalar ochiq. Yashirish yoki ochish uchun oynani bosing."
               : "Lavozim bo'yicha standart oynalar. O'zgartirish uchun oynani bosing."
             : `${tanlov.length} ta oyna tanlangan — foydalanuvchi faqat shularni ko'radi.`}
         {tanlov !== null && (
@@ -978,9 +985,17 @@ function OynalarBolimi({ lavozim, tanlov, setTanlov, bosh }: {
       {admin2 && (
         <p style={{ fontSize: 12, color: "var(--text-3)", marginTop: 6, lineHeight: 1.45 }}>
           Admin2 ochiq oynalarda Adminning ma&apos;lumotini ko&apos;radi va u bilan ishlaydi: mijozlar, sotuvlar, to&apos;lovlar, kassalar.
-          «Foydalanuvchi» oynasi unga hech qachon ochilmaydi. Umumiy foyda va kassa Bosh sahifada ham ko&apos;rinadi: kerak bo&apos;lmasa, uni ham yashiring.
+          «Foydalanuvchi» oynasi unga hech qachon ochilmaydi. Umumiy kassa va qarzdorlik Bosh sahifada ham ko&apos;rinadi: kerak bo&apos;lmasa, uni ham yashiring.
         </p>
       )}
+      {admin && (
+        <p style={{ fontSize: 12, color: "var(--text-3)", marginTop: 6, lineHeight: 1.45 }}>
+          Admin faqat belgilangan oynalarni ko&apos;radi. «Foydalanuvchi» oynasi unga har doim ochiq: oynalarni keyin ham shu yerda o&apos;zgartirish mumkin.
+        </p>
+      )}
+      <p style={{ fontSize: 12, color: "var(--text-3)", marginTop: 6, lineHeight: 1.45 }}>
+        «Foyda» faqat belgilangan foydalanuvchiga ochiladi. Belgilanmaganlar foyda raqamlarini Bosh sahifa, Statistika va sotuv sahifasida ham ko&apos;rmaydi.
+      </p>
       {umumiyTanlangan && (
         <p style={{ fontSize: 12, color: "#b45309", marginTop: 6, lineHeight: 1.45 }}>
           ⚠ belgili oynalarda foydalanuvchi bo&apos;yicha cheklov yo&apos;q: kompaniyaning barcha ma&apos;lumoti ko&apos;rinadi va o&apos;zgartirish mumkin.

@@ -308,7 +308,7 @@ export default function MahsulotDetailPage() {
   // View-ga moslash: Admin → GLOBAL (transferlar net-zero, balansga ta'sir qilmaydi);
   // non-admin → O'Z OMBORLARI (ularga o'tkazma = kirim, ulardan sotuv = chiqim; o'z omborlari orasidagi
   // ko'chirish — chiqim + qabul, jami qoldiqqa ta'sir qilmaydi). null = GLOBAL; ombori yo'q non-admin pastda to'xtatiladi.
-  const viewOmborlar = useMemo(() => isAdmin || !myOmborsKey ? null : new Set(myOmborsKey.split(",")), [isAdmin, myOmborsKey]);
+  const viewOmborlar = useMemo(() => !myOmborsKey ? null : new Set(myOmborsKey.split(",")), [myOmborsKey]);
   const viewTxAll = useMemo<TxRow[]>(() => {
     return txAll.flatMap(t => {
       const src = t.srcOmbor, qty = t.qty || 0;

@@ -5,6 +5,8 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { usePersistedState } from "@/lib/usePersistedState";
 import { qidiruvMos } from "@/lib/qidiruv";
+import { useAuth } from "@/lib/AuthContext";
+import { foydaKorinadi } from "@/lib/auth";
 
 interface Ombor {
   Ombor_ID: string; Nomi: string; Masul: string; Status: string;
@@ -40,6 +42,9 @@ function cardGrad(name: string) {
 
 export default function OmborPage() {
   const router = useRouter();
+  // Ustama (taxminiy foyda) — faqat «Foyda» oynasi ochiq bo'lganlarga (lib/auth.ts foydaKorinadi)
+  const { user } = useAuth();
+  const foyda = foydaKorinadi(user);
   const [mainOmbor, setMainOmbor]     = useState<Ombor | null>(null);
   const [mahsulotlar, setMahsulotlar] = useState<Mahsulot[]>([]);
   const [loading, setLoading]         = useState(true);
@@ -260,11 +265,11 @@ export default function OmborPage() {
             {/* Stats */}
             <div style={{
               display: "grid",
-              gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(4, 1fr)",
+              gridTemplateColumns: isMobile ? "1fr 1fr" : `repeat(${foyda ? 4 : 3}, 1fr)`,
               gap: isMobile ? 10 : 14,
               marginBottom: isMobile ? 16 : 24,
             }}>
-              {stats.map((s, i) => (
+              {stats.filter(s => foyda || s.label !== "TAXMINIY FOYDA").map((s, i) => (
                 <div key={i} style={{
                   background: s.bg, borderRadius: "var(--radius-xl)",
                   boxShadow: "var(--shadow-sm)", padding: isMobile ? "14px 14px" : "18px 20px",
@@ -297,7 +302,7 @@ export default function OmborPage() {
                 gap: isMobile ? 12 : 16,
               }}>
                 {filtered.slice(0,shown).map(m => (
-                  <ProductCard key={m.Mahsulot_ID || m.Nomi} mahsulot={m} currency={currency}
+                  <ProductCard key={m.Mahsulot_ID || m.Nomi} mahsulot={m} currency={currency} foyda={foyda}
                     onPress={() => router.push(`/ombor/${m.Mahsulot_ID}`)}/>
                 ))}
               </div>
@@ -305,19 +310,19 @@ export default function OmborPage() {
               <div style={{ background: "var(--white)", borderRadius: "var(--radius-xl)", boxShadow: "var(--shadow-sm)", overflow: "hidden", border: "1px solid var(--border)" }}>
                 <div style={{
                   display: "grid",
-                  gridTemplateColumns: isMobile ? "44px 1fr 110px" : "44px 1fr 155px 155px 70px 110px",
+                  gridTemplateColumns: isMobile ? "44px 1fr 110px" : foyda ? "44px 1fr 155px 155px 70px 110px" : "44px 1fr 155px 155px 70px",
                   padding: "10px 16px",
                   background: "var(--bg)", borderBottom: "1px solid var(--border)",
                 }}>
                   {(isMobile
                     ? ["", "NOMI", "NARX"]
-                    : ["", "NOMI", "TAN NARXI", "SOTUV NARXI", "KG", "FOYDA"]
+                    : ["", "NOMI", "TAN NARXI", "SOTUV NARXI", "KG", ...(foyda ? ["FOYDA"] : [])]
                   ).map((h, i) => (
                     <span key={i} style={{ fontSize: 10, fontWeight: 700, color: "var(--text-3)", letterSpacing: ".05em" }}>{h}</span>
                   ))}
                 </div>
                 {filtered.slice(0,shown).map((m, idx) => (
-                  <ProductRow key={m.Mahsulot_ID || m.Nomi} mahsulot={m} currency={currency}
+                  <ProductRow key={m.Mahsulot_ID || m.Nomi} mahsulot={m} currency={currency} foyda={foyda}
                     idx={idx} total={filtered.length} isMobile={isMobile}
                     onPress={() => router.push(`/ombor/${m.Mahsulot_ID}`)}/>
                 ))}
@@ -336,7 +341,7 @@ export default function OmborPage() {
 }
 
 /* ── Product Card (grid) ──────────────────────────────── */
-function ProductCard({ mahsulot: m, currency, onPress }: { mahsulot: Mahsulot; currency: CurrencyType; onPress: () => void }) {
+function ProductCard({ mahsulot: m, currency, foyda, onPress }: { mahsulot: Mahsulot; currency: CurrencyType; foyda: boolean; onPress: () => void }) {
   const [imgErr, setImgErr] = useState(false);
   const [hovered, setHovered] = useState(false);
   const tanVal   = currency === "som" ? num(m.Tan_som)   : num(m.Tan_dollar);
@@ -378,7 +383,7 @@ function ProductCard({ mahsulot: m, currency, onPress }: { mahsulot: Mahsulot; c
         )}
 
         {/* Margin badge */}
-        {marjaPct > 0 && (
+        {foyda && marjaPct > 0 && (
           <div style={{
             position: "absolute", top: 8, right: 8,
             background: "rgba(22,163,74,.88)", color: "#fff",
@@ -427,8 +432,8 @@ function ProductCard({ mahsulot: m, currency, onPress }: { mahsulot: Mahsulot; c
 }
 
 /* ── Product Row (list) ───────────────────────────────── */
-function ProductRow({ mahsulot: m, currency, idx, total, isMobile, onPress }: {
-  mahsulot: Mahsulot; currency: CurrencyType; idx: number; total: number; isMobile: boolean; onPress: () => void;
+function ProductRow({ mahsulot: m, currency, foyda, idx, total, isMobile, onPress }: {
+  mahsulot: Mahsulot; currency: CurrencyType; foyda: boolean; idx: number; total: number; isMobile: boolean; onPress: () => void;
 }) {
   const [imgErr, setImgErr] = useState(false);
   const tanVal   = currency === "som" ? num(m.Tan_som)   : num(m.Tan_dollar);
@@ -443,7 +448,7 @@ function ProductRow({ mahsulot: m, currency, idx, total, isMobile, onPress }: {
       onClick={onPress}
       style={{
         display: "grid",
-        gridTemplateColumns: isMobile ? "44px 1fr 110px" : "44px 1fr 155px 155px 70px 110px",
+        gridTemplateColumns: isMobile ? "44px 1fr 110px" : foyda ? "44px 1fr 155px 155px 70px 110px" : "44px 1fr 155px 155px 70px",
         padding: "11px 16px", alignItems: "center",
         borderBottom: idx < total - 1 ? "1px solid var(--border)" : "none",
         transition: "background .12s", cursor: "pointer",
@@ -486,6 +491,7 @@ function ProductRow({ mahsulot: m, currency, idx, total, isMobile, onPress }: {
           <span style={{ fontSize: 12, color: "var(--text-3)", fontWeight: 600 }}>
             {m.Kg ? `${m.Kg} kg` : "—"}
           </span>
+          {foyda && (
           <div>
             <span style={{ fontSize: 13, fontWeight: 700, color: marja >= 0 ? "#16a34a" : "#ef4444" }}>
               {marja >= 0 ? "+" : ""}{fmtFn(marja)}
@@ -494,6 +500,7 @@ function ProductRow({ mahsulot: m, currency, idx, total, isMobile, onPress }: {
               <p style={{ fontSize: 10, color: "#16a34a", fontWeight: 700, marginTop: 1 }}>+{marjaPct}%</p>
             )}
           </div>
+          )}
         </>
       ) : (
         <div style={{ textAlign: "right" }}>

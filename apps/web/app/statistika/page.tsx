@@ -3,6 +3,8 @@ import { fetchSheets } from "@/lib/sheet-cache";
 
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { useAuth } from "@/lib/AuthContext";
+import { foydaKorinadi } from "@/lib/auth";
 import { ayirboshlashmi } from "@/lib/mijoz-ledger";
 import { birlikOf, fmtMiqdor } from "@/lib/birlik";
 import {
@@ -101,6 +103,9 @@ function ChangeBadge({ value }: { value: number | null }) {
 
 /* ════════════════════════════════════════════════ */
 export default function StatistikaPage() {
+  // Foyda raqamlari — faqat «Foyda» oynasi ochiq bo'lganlarga (lib/auth.ts foydaKorinadi)
+  const { user } = useAuth();
+  const foydaOchiq = foydaKorinadi(user);
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("dashboard");
   const [loading, setLoading] = useState(true);
@@ -474,9 +479,9 @@ export default function StatistikaPage() {
               <KpiCard label="TO'LOV (SO'M)" value={fmtS(totals.tolovSom) + " so'm"} color="#d97706"
                 icon={<svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>}
                 onClick={() => router.push("/sotuv/tolov")} />
-              <KpiCard label="FOYDA (SO'M)" value={fmtS(totals.foydaSom) + " so'm"} color={totals.foydaSom >= 0 ? "#16a34a" : "#ef4444"}
+              {foydaOchiq && <KpiCard label="FOYDA (SO'M)" value={fmtS(totals.foydaSom) + " so'm"} color={totals.foydaSom >= 0 ? "#16a34a" : "#ef4444"}
                 sub={`Dollar: ${fmtU(totals.foydaDollar)}`}
-                icon={<svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>} />
+                icon={<svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>} />}
               <KpiCard label="TO'LOV ($)" value={fmtU(totals.tolovDollar)} color="#0891b2"
                 icon={<svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>}
                 onClick={() => router.push("/sotuv/tolov")} />
@@ -507,6 +512,7 @@ export default function StatistikaPage() {
             </Section>
 
             {/* Foyda trendi */}
+            {foydaOchiq && (
             <Section title="Foyda trendi">
               <ResponsiveContainer width="100%" height={220}>
                 <LineChart data={chartData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
@@ -522,6 +528,7 @@ export default function StatistikaPage() {
                 </LineChart>
               </ResponsiveContainer>
             </Section>
+            )}
 
             {/* Top 5 lists */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
@@ -684,12 +691,14 @@ export default function StatistikaPage() {
               <KpiCard label="SOTUV ($)" value={fmtU(totals.sotuvDollar)} color="#2563eb"
                 icon={<svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>}
                 onClick={() => router.push("/sotuv")} />
+              {foydaOchiq && <>
               <KpiCard label="FOYDA (SO'M)" value={fmtS(totals.foydaSom) + " so'm"} color={totals.foydaSom >= 0 ? "#16a34a" : "#ef4444"}
                 icon={<svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>} />
               <KpiCard label="FOYDA ($)" value={fmtU(totals.foydaDollar)} color={totals.foydaDollar >= 0 ? "#16a34a" : "#ef4444"}
                 icon={<svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>} />
+              </>}
             </div>
-            <Section title="Sotuv & Foyda trendi">
+            <Section title={foydaOchiq ? "Sotuv & Foyda trendi" : "Sotuv trendi"}>
               <ResponsiveContainer width="100%" height={260}>
                 <BarChart data={chartData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -700,12 +709,12 @@ export default function StatistikaPage() {
                   {currency === "som" ? (
                     <>
                       <Bar dataKey="sotuvSom" name="Sotuv (so'm)" fill="#16a34a" radius={[4,4,0,0]} />
-                      <Bar dataKey="foydaSom" name="Foyda (so'm)" fill="#86efac" radius={[4,4,0,0]} />
+                      {foydaOchiq && <Bar dataKey="foydaSom" name="Foyda (so'm)" fill="#86efac" radius={[4,4,0,0]} />}
                     </>
                   ) : (
                     <>
                       <Bar dataKey="sotuvDollar" name="Sotuv ($)" fill="#2563eb" radius={[4,4,0,0]} />
-                      <Bar dataKey="foydaDollar" name="Foyda ($)" fill="#93c5fd" radius={[4,4,0,0]} />
+                      {foydaOchiq && <Bar dataKey="foydaDollar" name="Foyda ($)" fill="#93c5fd" radius={[4,4,0,0]} />}
                     </>
                   )}
                 </BarChart>
@@ -716,7 +725,7 @@ export default function StatistikaPage() {
                 <table style={{ width: "100%", borderCollapse: "collapse" }}>
                   <thead>
                     <tr style={{ background: "var(--bg)" }}>
-                      {["OY","SOTUV SO'M","O'SISH","FOYDA SO'M","O'SISH","SOTUV $","FOYDA $"].map(h => (
+                      {(foydaOchiq ? ["OY","SOTUV SO'M","O'SISH","FOYDA SO'M","O'SISH","SOTUV $","FOYDA $"] : ["OY","SOTUV SO'M","O'SISH","SOTUV $"]).map(h => (
                         <th key={h} style={{ padding: "9px 14px", fontSize: 10, fontWeight: 700, color: "var(--text-3)", letterSpacing: ".05em", textAlign: "left", borderBottom: "1px solid var(--border)" }}>{h}</th>
                       ))}
                     </tr>
@@ -730,10 +739,10 @@ export default function StatistikaPage() {
                         <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 700 }}>{OY_FULL[Number(d.oy) - 1]}</td>
                         <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 700, color: "#16a34a" }}>{fmtS(d.sotuvSom)} so'm</td>
                         <td style={{ padding: "10px 14px" }}><ChangeBadge value={d.sotuvOsish} /></td>
-                        <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 700, color: d.foydaSom >= 0 ? "#16a34a" : "#ef4444" }}>{fmtS(d.foydaSom)} so'm</td>
-                        <td style={{ padding: "10px 14px" }}><ChangeBadge value={d.foydaOsish} /></td>
+                        {foydaOchiq && <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 700, color: d.foydaSom >= 0 ? "#16a34a" : "#ef4444" }}>{fmtS(d.foydaSom)} so'm</td>}
+                        {foydaOchiq && <td style={{ padding: "10px 14px" }}><ChangeBadge value={d.foydaOsish} /></td>}
                         <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 700, color: "#2563eb" }}>{fmtU(d.sotuvDollar)}</td>
-                        <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 700, color: d.foydaDollar >= 0 ? "#16a34a" : "#ef4444" }}>{fmtU(d.foydaDollar)}</td>
+                        {foydaOchiq && <td style={{ padding: "10px 14px", fontSize: 13, fontWeight: 700, color: d.foydaDollar >= 0 ? "#16a34a" : "#ef4444" }}>{fmtU(d.foydaDollar)}</td>}
                       </tr>
                     ))}
                   </tbody>

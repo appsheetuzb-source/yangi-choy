@@ -75,11 +75,20 @@ export function userOmborIds(user: AuthUser | null): string[] {
   return (user.omborId || "").split(",").map(s => s.trim()).filter(Boolean);
 }
 
-// Foydalanuvchiga ko'rinadigan omborlar: Admin/Admin2 → barchasi, boshqalar → faqat o'ziga biriktirilganlar
-export function omborForUser<T extends { Ombor_ID: string }>(user: AuthUser | null, omborlar: T[]): T[] {
+// Ko'rinadigan omborlar cheklovi — Foydalanuvchi oynasida tanlangan omborlar, Admin/Admin2 uchun ham:
+//  null — cheklov yo'q (Admin/Admin2 ga ombor tanlanmagan: barcha omborlar);
+//  massiv — faqat shu omborlar (bo'sh — hech qaysi: Admin bo'lmagan va ombor biriktirilmagan foydalanuvchi).
+// Admin2 ga ombor tanlanmagan bo'lsa server asosiy Adminning ro'yxatini beradi (lib/sessiya-server.ts).
+export function omborCheklovi(user: AuthUser | null): string[] | null {
   if (!user) return [];
-  if (adminKabi(user)) return omborlar;
   const ids = userOmborIds(user);
+  return adminKabi(user) && ids.length === 0 ? null : ids;
+}
+
+// Foydalanuvchiga ko'rinadigan omborlar (omborCheklovi bo'yicha)
+export function omborForUser<T extends { Ombor_ID: string }>(user: AuthUser | null, omborlar: T[]): T[] {
+  const ids = omborCheklovi(user);
+  if (ids === null) return omborlar;
   return omborlar.filter(o => ids.includes(String(o.Ombor_ID || "").trim()));
 }
 
@@ -101,22 +110,30 @@ export function tolovMijozlari<T extends { Mijoz_ID: string; Agent?: string }>(
   return mijozlar.filter(m => s(m.Mijoz_ID) !== "" && (s(m.Mijoz_ID) === joriyId || agentlar.has(s(m.Agent))));
 }
 
-// Foydalanuvchiga ochiq oynalar (menyu manzillari, lib/oynalar.ts): Admin — hammasi; Oynalar belgilanmagan
-// (yoki eski saqlangan sessiyada maydon yo'q) — lavozim bo'yicha standart (Admin2 — beriladigan barcha oynalar).
+// Foydalanuvchiga ochiq oynalar (menyu manzillari, lib/oynalar.ts): Admin belgilagan Oynalar — Admin uchun ham;
+// belgilanmagan (yoki eski saqlangan sessiyada maydon yo'q) — lavozim bo'yicha standart (Admin/Admin2 — Foydadan
+// tashqari hammasi). Adminga faqat-Admin oynalari (Foydalanuvchi) har doim ochiq: o'zini bloklab qo'yolmaydi.
 export function ruxsatliOynalar(user: AuthUser | null): string[] {
   if (!user) return [];
-  if (boshAdminmi(user.lavozim)) return OYNALAR.map(o => o.href);
   const r: readonly unknown[] = Array.isArray(user.oynalar) ? user.oynalar : standartOynalar(user.lavozim);
-  return r.filter((h): h is string => oynaBeriladimi(h));
+  const ochiq = r.filter((h): h is string => oynaBeriladimi(h));
+  if (!boshAdminmi(user.lavozim)) return ochiq;
+  return OYNALAR.filter(o => o.faqatAdmin || ochiq.includes(o.href)).map(o => o.href);
 }
 
 // Sahifani ochish mumkinmi: manzil tegishli oynasiga keltiriladi (eng uzun mos — "/sotuv" ruxsati
 // "/sotuv/tolov" ni ochmaydi). Hech qaysi oynaga tegishli bo'lmagan sahifalar — faqat Admin.
 export function canAccess(user: AuthUser | null, path: string): boolean {
   if (!user) return false;
-  if (boshAdminmi(user.lavozim)) return true;
   const k = oynaKaliti(path);
-  return !!k && ruxsatliOynalar(user).includes(k);
+  if (!k) return boshAdminmi(user.lavozim);
+  return ruxsatliOynalar(user).includes(k);
+}
+
+// Foyda raqamlari (Bosh sahifa, Statistika, sotuv sahifasi, eski Ombor sahifasi) — faqat «Foyda» oynasi ochiq
+// bo'lganlarga. Bu oyna hech qaysi standartga kirmaydi: Admin uni aniq belgilagan foydalanuvchigagina ochiladi.
+export function foydaKorinadi(user: AuthUser | null): boolean {
+  return canAccess(user, "/foyda");
 }
 
 // Kirgandan keyin yoki bosh sahifa yopiq bo'lsa ochiladigan oyna: Bosh sahifa → Sotuvlar → menyu tartibida

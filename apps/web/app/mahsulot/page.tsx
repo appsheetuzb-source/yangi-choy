@@ -39,12 +39,13 @@ interface Ombor {
 export default function MahsulotPage() {
   const { user } = useAuth();
   const router = useRouter();
-  const isAdmin = adminKabi(user);
-  // Non-admin (Sotuvchi/Omborchi) faqat o'ziga biriktirilgan ombor(lar) mahsulotlarini ko'radi.
-  // myOmbors — barcha biriktirilganlar (birinchisi asosiy); bo'sh bo'lsa — hech narsa ko'rsatilmaydi
+  // Foydalanuvchi faqat o'ziga tanlangan ombor(lar) mahsulotlarini ko'radi — Admin/Admin2 ham (lib/auth.ts omborCheklovi).
+  // myOmbors — barcha tanlanganlar (birinchisi asosiy); bo'sh bo'lsa: Admin/Admin2 — barcha omborlar (barchaOmbor),
+  // boshqalar — hech narsa ko'rsatilmaydi
   const myOmborsKey = userOmborIds(user).join(",");
   const myOmbors = useMemo(() => myOmborsKey ? myOmborsKey.split(",") : [], [myOmborsKey]);
   const myOmbor = myOmbors[0] || "";
+  const barchaOmbor = adminKabi(user) && myOmbors.length === 0;
   const [mahsulotlar, setMahsulotlar] = useState<Mahsulot[]>([]);
   const [omborlar, setOmborlar]       = useState<Ombor[]>([]);
   const [loading, setLoading]         = useState(true);
@@ -150,20 +151,20 @@ export default function MahsulotPage() {
     });
   }, [loadData]);
 
-  // Foydalanuvchi ko'ra oladigan omborlar: Admin → barchasi; boshqalar → faqat biriktirilganlar
+  // Foydalanuvchi ko'ra oladigan omborlar: cheklovsiz Admin → barchasi; qolganlar → faqat tanlanganlar
   const korinadiganOmborlar = useMemo(
-    () => isAdmin ? omborlar : omborlar.filter(o => myOmbors.includes(o.Ombor_ID)),
-    [isAdmin, omborlar, myOmbors]);
-  // Ombor tanlash filtri: Admin'ga va bir nechta ombori bor foydalanuvchiga ko'rinadi
-  const filtrKorinadi = isAdmin ? omborlar.length > 0 : myOmbors.length > 1;
-  // Ko'riladigan ombor: Admin → tanlangan filtr ("all"=jami); bitta omborli → FAQAT o'sha (qulflangan);
+    () => barchaOmbor ? omborlar : omborlar.filter(o => myOmbors.includes(o.Ombor_ID)),
+    [barchaOmbor, omborlar, myOmbors]);
+  // Ombor tanlash filtri: cheklovsiz Admin'ga va bir nechta ombori bor foydalanuvchiga ko'rinadi
+  const filtrKorinadi = barchaOmbor ? omborlar.length > 0 : myOmbors.length > 1;
+  // Ko'riladigan ombor: cheklovsiz Admin → tanlangan filtr ("all"=jami); bitta omborli → FAQAT o'sha (qulflangan);
   // bir nechta omborli → o'z omborlaridan biri yoki "all" (= faqat O'Z omborlari jami). Saqlangan filtr
   // boshqa foydalanuvchiniki bo'lsa (bitta qurilma) — "all" ga tushadi.
-  const effOmbor = isAdmin ? filterOmbor
+  const effOmbor = barchaOmbor ? filterOmbor
     : myOmbors.length === 1 ? myOmbor
     : (myOmbors.includes(filterOmbor) ? filterOmbor : "all");
-  // "all" ichidagi omborlar: Admin → hammasi (null), boshqalar → faqat o'zlariniki
-  const jamiOmborlar = isAdmin ? null : myOmbors;
+  // "all" ichidagi omborlar: cheklovsiz Admin → hammasi (null), qolganlar → faqat o'zlariniki
+  const jamiOmborlar = barchaOmbor ? null : myOmbors;
   // Ko'rsatiladigan qoldiq: "all" → jami (Admin: global; boshqalar: o'z omborlari yig'indisi), aks holda tanlangan ombor
   const balansMap = useMemo<Record<string, number>>(() => {
     if (effOmbor !== "all") return invByOmbor[effOmbor] || {};
@@ -274,7 +275,7 @@ export default function MahsulotPage() {
 
   // Admin bo'lmasa va ombor biriktirilmagan bo'lsa — hech qanday ombor ma'lumoti ko'rsatilmaydi
   // (avval effOmbor "all" ga tushib, barcha omborlarning mahsulot va qoldiqlari ochilib qolardi)
-  if (user && !isAdmin && !myOmbor) return <OmborBiriktirilmagan sarlavha="Mahsulot va ombor"/>;
+  if (user && !barchaOmbor && !myOmbor) return <OmborBiriktirilmagan sarlavha="Mahsulot va ombor"/>;
 
   return (
     <>
@@ -318,7 +319,7 @@ export default function MahsulotPage() {
             {filtrKorinadi && (
               <select value={effOmbor} onChange={e => setFilterOmbor(e.target.value)} title="Ombor bo'yicha qoldiq"
                 style={{ padding: "7px 12px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg)", fontSize: 12, fontWeight: 700, color: effOmbor === "all" ? "var(--text-2)" : "var(--primary)", outline: "none", cursor: "pointer", maxWidth: 190 }}>
-                <option value="all">{isAdmin ? "Barcha omborlar (jami)" : "Mening omborlarim (jami)"}</option>
+                <option value="all">{barchaOmbor ? "Barcha omborlar (jami)" : "Mening omborlarim (jami)"}</option>
                 {korinadiganOmborlar.map(o => <option key={o.Ombor_ID} value={o.Ombor_ID}>{o.Nomi}</option>)}
               </select>
             )}
@@ -401,7 +402,7 @@ export default function MahsulotPage() {
             {filtrKorinadi && (
               <select value={effOmbor} onChange={e => setFilterOmbor(e.target.value)}
                 style={{ width: "100%", marginTop: 8, padding: "9px 12px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg)", fontSize: 13, fontWeight: 700, color: effOmbor === "all" ? "var(--text-2)" : "var(--primary)", outline: "none" }}>
-                <option value="all">{isAdmin ? "Barcha omborlar (jami)" : "Mening omborlarim (jami)"}</option>
+                <option value="all">{barchaOmbor ? "Barcha omborlar (jami)" : "Mening omborlarim (jami)"}</option>
                 {korinadiganOmborlar.map(o => <option key={o.Ombor_ID} value={o.Ombor_ID}>{o.Nomi}</option>)}
               </select>
             )}
@@ -546,7 +547,7 @@ export default function MahsulotPage() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         omborlar={korinadiganOmborlar}
-        defaultOmborId={(!isAdmin && effOmbor !== "all" ? effOmbor : myOmbor) || undefined}
+        defaultOmborId={(!barchaOmbor && effOmbor !== "all" ? effOmbor : myOmbor) || undefined}
         editTarget={editTarget}
         onSaved={saved => {
           // Saqlangan mahsulot ro'yxatda darhol yangilanadi (yangisi oxiriga qo'shiladi), keyin bazadan

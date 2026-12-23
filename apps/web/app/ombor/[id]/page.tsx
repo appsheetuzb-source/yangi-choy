@@ -3,6 +3,8 @@
 import { fetchSheet } from "@/lib/sheet-cache";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useAuth } from "@/lib/AuthContext";
+import { foydaKorinadi } from "@/lib/auth";
 
 interface Mahsulot {
   Mahsulot_ID: string; Ombor_ID: string; Nomi: string; Rasm: string;
@@ -33,6 +35,9 @@ function cardGrad(name: string) {
 export default function MahsulotDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  // Ustama (foyda) — faqat «Foyda» oynasi ochiq bo'lganlarga (lib/auth.ts foydaKorinadi)
+  const { user } = useAuth();
+  const foyda = foydaKorinadi(user);
   const [mahsulot, setMahsulot] = useState<Mahsulot | null>(null);
   const [loading, setLoading]   = useState(true);
   const [imgErr, setImgErr]     = useState(false);
@@ -154,7 +159,7 @@ export default function MahsulotDetailPage() {
                   d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
               </svg>
             )}
-            {marjaPct > 0 && (
+            {foyda && marjaPct > 0 && (
               <div style={{
                 position: "absolute", top: 12, right: 12,
                 background: "rgba(22,163,74,.9)", color: "#fff",
@@ -191,7 +196,7 @@ export default function MahsulotDetailPage() {
 
             {/* Price blocks */}
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {priceBlocks.map((block, bi) => (
+              {priceBlocks.filter(b => foyda || b.group !== "FOYDA").map((block, bi) => (
                 <div key={bi} style={{
                   background: block.bg, borderRadius: "var(--radius-xl)",
                   border: "1px solid var(--border)", padding: "14px 18px",

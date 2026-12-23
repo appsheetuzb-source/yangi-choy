@@ -2,7 +2,7 @@
 import { fetchSheet, fetchSheetWhere, afterWrite, appendSheetRows, removeSheetRows, replaceSheetRows } from "@/lib/sheet-cache";
 import { getCurrentKurs } from "@/lib/kurs";
 import { useAuth } from "@/lib/AuthContext";
-import { gaznaForUser, adminKabi } from "@/lib/auth";
+import { gaznaForUser, adminKabi, foydaKorinadi } from "@/lib/auth";
 import { dokonOmbor, manbaOmbor, omborByAgent, shopWarehouseSet } from "@/lib/ombor-transfer";
 import { useEffect, useState, useRef, useMemo, type CSSProperties } from "react";
 import { birlikOf } from "@/lib/birlik";
@@ -1210,9 +1210,10 @@ export default function SotuvDetailPage() {
 
   const mjNomi = mijozlar.find(m=>m.Mijoz_ID===sotuv.Mijoz_ID)?.Ism||"—";
   const agNomi = aMap[sotuv.Agent]||"—";
-  // Foyda: Admin har doim; boshqa rollar faqat O'ZI sotgan (Agent === user.id) sotuvda ko'radi
+  // Foyda: faqat «Foyda» oynasi ochiq bo'lganlar (lib/auth.ts foydaKorinadi) — Admin har qanday sotuvda,
+  // boshqa rollar faqat O'ZI sotgan (Agent === user.id) sotuvda
   const isOwnSale = !!user?.id && String(sotuv.Agent||"") === String(user.id);
-  const canSeeFoyda = isAdmin || isOwnSale;
+  const canSeeFoyda = (isAdmin || isOwnSale) && foydaKorinadi(user);
   // SONI ustuni odatda 56px. Jadvalda blok izohi ("1 blok + 3 dona") yoki [blok][dona] kataklari bo'lsa 84px;
   // bloksiz savatda joylashuv avvalgidek qoladi (admin ikki jadvalni yonma-yon ko'radi — joy tor).
   // SONI ustuni faqat [blok][dona] kataklari kiritilayotganda kengayadi. Saqlangan blok qatorida izoh

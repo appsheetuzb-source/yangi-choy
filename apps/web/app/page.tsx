@@ -2,7 +2,7 @@
 
 import { fetchSheets } from "@/lib/sheet-cache";
 import { useAuth } from "@/lib/AuthContext";
-import { canAccess, adminKabi } from "@/lib/auth";
+import { canAccess, adminKabi, foydaKorinadi } from "@/lib/auth";
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ayirboshlashmi } from "@/lib/mijoz-ledger";
@@ -322,7 +322,8 @@ export default function Home() {
               icon:<svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg> },
             { label:"MIJOZLAR", value:`${(isSotuvchi&&user?.id ? mijozlar.filter(m=>m.Agent===user.id):mijozlar).length} ta`, color:"#0891b2", bg:"rgba(8,145,178,.12)",
               icon:<svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg> },
-          ].map(c=>(
+          // «DAVR FOYDA» — faqat «Foyda» oynasi ochiq bo'lganlarga (lib/auth.ts foydaKorinadi)
+          ].filter(c => c.label !== "DAVR FOYDA" || foydaKorinadi(user)).map(c=>(
             <div key={c.label} style={{ background:"var(--white)", border:"1px solid var(--border)", borderRadius:"var(--radius-xl)", padding:"18px 20px", boxShadow:"var(--shadow-sm)" }}>
               <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:12 }}>
                 <span style={{ fontSize:10, fontWeight:700, color:"var(--text-3)", letterSpacing:".06em" }}>{c.label}</span>

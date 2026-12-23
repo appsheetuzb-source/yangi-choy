@@ -1,9 +1,12 @@
 // Oynalar (menyu bo'limlari) ko'rinishi. Admin har bir foydalanuvchiga qaysi oynalar ko'rinishini
 // Foydalanuvchi sahifasida, foydalanuvchini tahrirlab belgilaydi → Foydalanuvchi.Oynalar ustuni
 // (vergul bilan ajratilgan menyu manzillari, masalan "/,/sotuv,/mijozlar").
-//  - Bo'sh — lavozim bo'yicha standart (standartOynalar): Admin2 — beriladigan BARCHA oynalar,
-//    qolganlar — STANDART_OYNALAR (Admin bo'lmaganlar shu paytgacha ocha olgan oynalar).
-//  - Admin har doim BARCHA oynalarni ko'radi (o'zini bloklab qo'yolmaydi).
+//  - Bo'sh — lavozim bo'yicha standart (standartOynalar): Admin va Admin2 — beriladigan barcha oynalar, Foydadan
+//    tashqari; qolganlar — STANDART_OYNALAR (Admin bo'lmaganlar shu paytgacha ocha olgan oynalar).
+//  - Belgilangan ro'yxat Admin uchun ham ishlaydi, faqat «Foydalanuvchi» oynasi unga har doim ochiq
+//    (o'zini bloklab qo'yolmaydi va boshqalarning oynalarini tuzata oladi).
+//  - «Foyda» (maxfiy) hech qaysi standartga kirmaydi: faqat Admin aniq belgilagan foydalanuvchiga ochiladi.
+//    Boshqa oynalardagi foyda raqamlari ham shunga bog'liq (lib/auth.ts foydaKorinadi).
 // Menyu (Sidebar), sahifaga kirish tekshiruvi (AppShell → lib/auth.ts canAccess), bosh sahifa havolalari,
 // Foydalanuvchi formasi va server (saqlashda tozalash, push qabul qiluvchilar) shu ro'yxatdan foydalanadi.
 // Server ham, brauzer ham import qiladi — JSX va brauzer API'si yo'q.
@@ -11,7 +14,7 @@
 // MUHIM: bu interfeysni (menyu va sahifalarni) boshqaradi. Ma'lumotlar sahifalar ichida lavozim bo'yicha
 // cheklanadi; oyna yashirilgani API orqali o'qishni to'smaydi.
 
-import { ADMIN2, adminHuquqi } from "./lavozim";
+import { adminHuquqi } from "./lavozim";
 
 export interface Oyna {
   href: string;
@@ -22,6 +25,8 @@ export interface Oyna {
   faqatAdmin?: boolean;
   /** Oynada foydalanuvchi bo'yicha cheklov yo'q — kompaniyaning barcha ma'lumoti ko'rinadi va o'zgartiriladi */
   umumiy?: boolean;
+  /** Hech qaysi standartga kirmaydi (Admin uchun ham): faqat Admin aniq belgilagan foydalanuvchiga ochiq */
+  maxfiy?: boolean;
 }
 
 // Menyu tartibida (Sidebar shu tartibda chizadi)
@@ -42,7 +47,7 @@ export const OYNALAR: readonly Oyna[] = [
   { href: "/xarajat",          label: "Xarajatlar",           standart: true },
   { href: "/gazna",            label: "Kassa",                standart: true },
   { href: "/statistika",       label: "Statistika",           umumiy: true },
-  { href: "/foyda",            label: "Foyda" },
+  { href: "/foyda",            label: "Foyda",                maxfiy: true },
   { href: "/muhlat",           label: "Muhlat belgilash",     umumiy: true },
   { href: "/foydalanuvchi",    label: "Foydalanuvchi",        faqatAdmin: true },
 ];
@@ -55,9 +60,12 @@ export const BERILADIGAN_OYNALAR: readonly Oyna[] = OYNALAR.filter(o => !o.faqat
 /** Oddiy foydalanuvchiga (Sotuvchi, Omborchi, Hisobchi) Oynalar belgilanmaganda ochiq oynalar */
 export const STANDART_OYNALAR: readonly string[] = OYNALAR.filter(o => o.standart).map(o => o.href);
 
-/** Oynalar belgilanmaganda ochiq oynalar — lavozim bo'yicha (Admin2 — beriladigan hammasi) */
+/** Admin va Admin2 ga Oynalar belgilanmaganda ochiq oynalar: beriladigan hammasi, maxfiy (Foyda) dan tashqari */
+const ADMIN_STANDART: readonly string[] = BERILADIGAN_OYNALAR.filter(o => !o.maxfiy).map(o => o.href);
+
+/** Oynalar belgilanmaganda ochiq oynalar — lavozim bo'yicha (Admin, Admin2 — Foydadan tashqari hammasi) */
 export function standartOynalar(lavozim: unknown): readonly string[] {
-  return String(lavozim ?? "").trim() === ADMIN2 ? BERILADIGAN_OYNALAR.map(o => o.href) : STANDART_OYNALAR;
+  return adminHuquqi(lavozim) ? ADMIN_STANDART : STANDART_OYNALAR;
 }
 
 export function oynaNomi(href: string): string {

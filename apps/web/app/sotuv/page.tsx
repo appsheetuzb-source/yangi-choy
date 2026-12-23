@@ -1613,9 +1613,9 @@ export default function SotuvPage() {
         <ProductDrawer
           open={newProdOpen}
           onClose={()=>{ setNewProdOpen(false); newProdSelectRef.current=null; }}
-          // Admin emas → faqat o'ziga biriktirilgan omborlar (bir nechta bo'lishi mumkin). Ombori yo'q bo'lsa — avvalgidek
+          // Sotuvchi va Admin/Admin2 → faqat o'ziga tanlangan omborlar (bir nechta bo'lishi mumkin). Ombori yo'q bo'lsa — avvalgidek
           // barcha omborlar: aks holda yangi mahsulot omborsiz saqlanib, qoldiq hisobidan tushib qolardi
-          omborlar={(isSotuvchi && userOmborIds(user).length>0) ? omborForUser(user, omborlar) : omborlar}
+          omborlar={((isSotuvchi || adminKabi(user)) && userOmborIds(user).length>0) ? omborForUser(user, omborlar) : omborlar}
           defaultOmborId={userOmborIds(user)[0] || undefined}
           initialNomi={newProdNomi}
           onSaved={onProdSaved}

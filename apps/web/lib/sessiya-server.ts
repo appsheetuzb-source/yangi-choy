@@ -105,7 +105,9 @@ export async function sessiyaKorinishi(u: Qator, royxat: Qator[], kiritilganLogi
   const tartib = [...adminlar.filter(a => idsi(a) === egaId), ...adminlar.filter(a => idsi(a) !== egaId)];
   const meros = (oziniki: string[], ol: (a: Qator) => string[]) =>
     oziniki.length > 0 ? oziniki : tartib.map(ol).find(r => r.length > 0) || [];
-  const omborIds = meros(k.omborIds, a => parseOmborIds(a.Ombor_ID));
+  // Ombor ko'rinishni ham cheklaydi (lib/auth.ts omborCheklovi): o'ziga tanlanmagan bo'lsa — faqat ASOSIY Adminning
+  // ro'yxati (u ham bo'sh — barcha omborlar). Boshqa Adminning cheklovi olinmaydi: asosiy Admin hammasini ko'rsa, Admin2 ham
+  const omborIds = k.omborIds.length > 0 ? k.omborIds : parseOmborIds(tartib[0]?.Ombor_ID);
   return {
     ...k, egaId, egalar,
     omborIds, omborId: omborIds[0] || "",
