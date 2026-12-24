@@ -12,6 +12,7 @@ import { xaridFoizi, foizMatn, qatorFoizi } from "@/lib/chegirma";
 import { blokdagiDona, blokMosla, blokYukla, blokSaqla, blokTahrir, blokMatn } from "@/lib/blok";
 import { fmtSon } from "@/lib/birlik";
 import { xaridOmborlari, standartXaridOmbori, savatOmbori, boshqaOmborlilar } from "@/lib/xarid-ombor";
+import { aktQoidasidagiXarid, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
 import XaridOmbor, { XaridOmborOgohi } from "@/components/XaridOmbor";
 import { matnEni } from "@/lib/matn-eni";
 import { belgiYoz, ozgarganlar } from "@/lib/belgi";
@@ -543,6 +544,10 @@ export default function XaridDetailPage() {
                 {/* Xarid qaysi omborga tushgan */}
                 {xaridOmbori.hammasi.length > 0 && <> · Ombor: <b data-xarid-ombor-sarlavha="" style={{ color: "var(--text-2)" }}>{xaridOmbori.hammasi.map(omborNomi).join(", ")}</b></>}
               </p>
+              {/* Yangi xarid omborga faqat «Akt sverka = Ha» bo'lganda qo'shiladi (lib/ombor-transfer.ts); eski xaridlarda ko'rsatilmaydi */}
+              {aktQoidasidagiXarid(xarid as unknown as Record<string, unknown>) && (xaridOmborgaKirgan(xarid as unknown as Record<string, unknown>)
+                ? <p data-xarid-akt-holat="ha" style={{ fontSize: 12, fontWeight: 700, color: "#16a34a", marginTop: 3 }}>✓ Omborga qo&apos;shilgan (Akt sverka: Ha)</p>
+                : <p data-xarid-akt-holat="yoq" style={{ fontSize: 12, fontWeight: 700, color: "#b45309", marginTop: 3 }}>⏳ Omborga hali qo&apos;shilmagan — Akt sverka «Ha» qilinganda qo&apos;shiladi</p>)}
             </div>
             <button onClick={() => {
                 if (!xarid) return;

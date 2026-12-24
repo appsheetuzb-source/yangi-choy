@@ -6,6 +6,7 @@
 //
 // Qoldiq (har ombor w, mahsulot p):
 //   INV[w][p] = Σ Xarid[Ombor_ID=w] + Σ Sotuv[Ombor_2=w] − Σ Sotuv[Ombor_ID=w]
+//   (Xarid — omborga kirgan xaridlar: yangi xarid faqat «Akt sverka = Ha» bo'lsa, pastda xaridOmborgaKirgan)
 // Global qoldiq: G[p] = Σ_w INV[w][p] = Σ Xarid − Σ(Ombor_2 BO'SH) Sotuv
 // (Transfer qatorlari — Ombor_2 to'la — global hisobda o'zaro qisqaradi, double-count bo'lmaydi.)
 
@@ -101,8 +102,44 @@ export function ombor2Key(sampleRow?: Record<string, unknown> | null): string {
 function numv(v: unknown) { return parseFloat(String(v ?? "0").replace(/\s/g, "").replace(",", ".")) || 0; }
 
 /**
+ * Prixod «Akt sverka» qoidasi (2026-12-24, foydalanuvchi qarori): YANGI xarid omborga FAQAT «Akt sverka = Ha»
+ * bo'lganda qo'shiladi — «Yo'q» turgan yangi xarid qoldiqqa kirmaydi, «Ha» bosilishi bilan kiradi.
+ * ESKI xaridlar (raqami 1103 gacha) avvalgidek DOIM hisoblanadi: ularning ko'pi «Ha» qilinmagan (iyun nusxasida
+ * 2 860 qatordan 808 tasi), qoidani ularga qo'llash yuzlab mahsulot qoldig'ini birdan minusga tushirardi.
+ * Yangi = Prixod raqami (Xarid.Sotuv_Raqami) AKT_QOIDA_RAQAM dan boshlab; raqam biror sabab bilan kichik yozilib
+ * qolsa ham — sanasi AKT_QOIDA_SANA yoki undan keyin bo'lsa.
+ */
+export const AKT_QOIDA_RAQAM = 1104;
+export const AKT_QOIDA_SANA = "2026-12-25";
+
+/** "24.12.2026" → "2026-12-24" (solishtirish uchun); tanilmasa "" */
+function sanaKalit(v: unknown): string {
+  const m = t(v).match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
+}
+
+/** Xarid «Akt sverka» qoidasiga tushadimi (yangi xarid) — eski xaridlar tushmaydi */
+export function aktQoidasidagiXarid(x: Record<string, unknown>): boolean {
+  if (numv(x.Sotuv_Raqami) >= AKT_QOIDA_RAQAM) return true;
+  const s = sanaKalit(x.Sana);
+  return !!s && s >= AKT_QOIDA_SANA;
+}
+
+/** Xarid mahsulotlari omborga KIRGANMI: eski xarid — doim; yangisi — faqat «Akt sverka = Ha» (lib/belgi.ts belgiHa bilan bir xil o'qiladi) */
+export function xaridOmborgaKirgan(x: Record<string, unknown>): boolean {
+  return !aktQoidasidagiXarid(x) || t(x.Akt_sverka).toUpperCase() === "TRUE";
+}
+
+/** Omborga hali KIRMAGAN xaridlar (yangi, «Akt sverka» «Yo'q») — Xarid_ID to'plami (computeInvByOmbor uchun) */
+export function kutilayotganXaridlar(xaridlar: Record<string, unknown>[] | undefined | null): Set<string> {
+  const s = new Set<string>();
+  for (const x of xaridlar || []) { const id = t(x.Xarid_ID); if (id && !xaridOmborgaKirgan(x)) s.add(id); }
+  return s;
+}
+
+/**
  * Per-ombor inventar hisobi (mahsulot va omborlar sahifalari uchun YAGONA manba).
- *   Xarid_Savat  → +Soni  Ombor_ID ga (kirim)
+ *   Xarid_Savat  → +Soni  Ombor_ID ga (kirim) — `kutilayotgan` xaridlar qatorlari bundan mustasno (Akt sverka qoidasi)
  *   Sotuv_*      → −Soni  Ombor_ID dan (chiqim/manba); Ombor_2 to'la bo'lsa +Soni Ombor_2 ga (transfer qabul)
  * Qaytadi: inv[ombor][mahsulot] va global[mahsulot] (barcha omborlar yig'indisi — transferlar qisqaradi).
  */
@@ -111,6 +148,7 @@ export function computeInvByOmbor(
   sotuvSom: Record<string, string>[],
   sotuvDollar: Record<string, string>[],
   shopWarehouses: Set<string>,
+  kutilayotgan: Set<string>,     // kutilayotganXaridlar(Xarid jadvali)
 ): { inv: Record<string, Record<string, number>>; global: Record<string, number> } {
   const inv: Record<string, Record<string, number>> = {};
   const bump = (ombor: string | undefined, mid: string, d: number) => {
@@ -118,7 +156,7 @@ export function computeInvByOmbor(
     if (!inv[o]) inv[o] = {};
     inv[o][mid] = (inv[o][mid] || 0) + d;
   };
-  (xarid || []).forEach((r) => { if (r.Mahsulot_ID) bump(r.Ombor_ID, r.Mahsulot_ID, numv(r.Soni)); });
+  (xarid || []).forEach((r) => { if (r.Mahsulot_ID && !kutilayotgan.has(t(r.Xarid_ID))) bump(r.Ombor_ID, r.Mahsulot_ID, numv(r.Soni)); });
   const sale = (r: Record<string, string>) => {
     if (!r.Mahsulot_ID) return;
     bump(r.Ombor_ID, r.Mahsulot_ID, -numv(r.Soni));

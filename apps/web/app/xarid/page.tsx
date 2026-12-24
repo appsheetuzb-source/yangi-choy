@@ -1069,7 +1069,7 @@ export default function XaridPage() {
                 )}
               </div>
               {/* Ombor — xarid shu omborga tushadi (lib/xarid-ombor.ts) */}
-              <XaridOmbor yonma value={addOmborEff} omborlar={tanlovOmborlar} barcha={omborlar} onChange={setAddOmbor}/>
+              <XaridOmbor yonma value={addOmborEff} omborlar={tanlovOmborlar} barcha={omborlar} onChange={setAddOmbor} izoh="Omborga «Akt sverka: Ha» bo'lganda qo'shiladi"/>
               <div style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
                 <span style={{fontSize:12,fontWeight:600,color:"var(--text-2)",whiteSpace:"nowrap"}}>Chegirma bormi?</span>
                 <div style={{display:"inline-flex",borderRadius:20,overflow:"hidden",border:"1.5px solid var(--border)"}}>

@@ -2,7 +2,7 @@
 
 import { fetchSheet } from "@/lib/sheet-cache";
 import { exportPDF, type ExportOpts } from "@/lib/export";
-import { computeInvByOmbor, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
+import { computeInvByOmbor, kutilayotganXaridlar, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
 import { usePersistedState } from "@/lib/usePersistedState";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { birlikOf, fmtMiqdor } from "@/lib/birlik";
@@ -65,7 +65,8 @@ export default function NarxChekPage() {
       fetchSheet("Sotuv_Savat_Dollar"),
       fetchSheet("Xarid_Savat"),
       fetchSheet("Foydalanuvchi"),
-    ]).then(([mRes, ssRes, ssdRes, xsRes, fRes]) => {
+      fetchSheet("Xarid"),
+    ]).then(([mRes, ssRes, ssdRes, xsRes, fRes, xRes]) => {
       setMahsulotlar(((mRes.data as Mahsulot[]) || []).filter(m => m.Mahsulot_ID));
       const shopWH = shopWarehouseSet((fRes.data as FoydalanuvchiLike[]) || []);
       const { inv, global } = computeInvByOmbor(
@@ -73,6 +74,7 @@ export default function NarxChekPage() {
         ssRes.data as Record<string, string>[],
         ssdRes.data as Record<string, string>[],
         shopWH,
+        kutilayotganXaridlar(xRes.data as Record<string, string>[]),   // yangi xarid faqat «Akt sverka = Ha» bo'lsa kiradi
       );
       setInvByOmbor(inv);
       setGlobalBalans(global);

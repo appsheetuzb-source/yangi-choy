@@ -5,13 +5,14 @@
 
 interface Ombor { Ombor_ID: string; Nomi: string }
 
-export default function XaridOmbor({ value, omborlar, barcha, onChange, yonma, yorliqsiz }: {
+export default function XaridOmbor({ value, omborlar, barcha, onChange, yonma, yorliqsiz, izoh }: {
   value: string;
   omborlar: Ombor[];        // tanlash mumkin bo'lganlar
   barcha: Ombor[];          // nomlarni topish uchun (barcha omborlar)
   onChange?: (id: string) => void;
   yonma?: boolean;          // sarlavha qatorida: yorliq yonida
   yorliqsiz?: boolean;      // yorliq tashqarida (drawer bo'limi sarlavhasi)
+  izoh?: string;            // ostida kichik izoh (masalan «Akt sverka» qoidasi)
 }) {
   const nomi = (id: string) => barcha.find(o => o.Ombor_ID === id)?.Nomi || id || "—";
   const variantlar = value && !omborlar.some(o => o.Ombor_ID === value) ? [{ Ombor_ID: value, Nomi: nomi(value) }, ...omborlar] : omborlar;
@@ -33,9 +34,12 @@ export default function XaridOmbor({ value, omborlar, barcha, onChange, yonma, y
         {nomi(value)}
       </span>
     );
-  return yonma
-    ? <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, minWidth: 0 }}>{yorliq}{qiymat}</div>
-    : <div>{!yorliqsiz && yorliq}{qiymat}</div>;
+  const izohSatr = izoh ? <span data-xarid-akt-izoh="" style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3)", lineHeight: 1.3 }}>{izoh}</span> : null;
+  if (yonma) {
+    const qator = <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, minWidth: 0 }}>{yorliq}{qiymat}</div>;
+    return izohSatr ? <div style={{ display: "flex", flexDirection: "column", gap: 3, flexShrink: 0, minWidth: 0 }}>{qator}{izohSatr}</div> : qator;
+  }
+  return <div>{!yorliqsiz && yorliq}{qiymat}{izohSatr && <div style={{ marginTop: 4 }}>{izohSatr}</div>}</div>;
 }
 
 /** Ogohlantirishlar: tahrirda qatorlar har xil omborda; mahsulotning o'z ombori xarid omboridan farqli */

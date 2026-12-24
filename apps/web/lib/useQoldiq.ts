@@ -3,9 +3,10 @@
 // Hisob «Mahsulot va ombor» sahifasidagi bilan bir xil (lib/ombor-transfer.ts computeInvByOmbor, manbaOmbor).
 import { useCallback, useEffect, useState } from "react";
 import { fetchSheets, fetchSheetsYangi, type SheetData } from "./sheet-cache";
-import { computeInvByOmbor, manbaOmbor, omborByAgent, shopWarehouseSet, type FoydalanuvchiLike } from "./ombor-transfer";
+import { computeInvByOmbor, kutilayotganXaridlar, manbaOmbor, omborByAgent, shopWarehouseSet, type FoydalanuvchiLike } from "./ombor-transfer";
 
-const JADVALLAR = ["Xarid_Savat", "Sotuv_Savat", "Sotuv_savat_dollar", "Foydalanuvchi"];
+// Xarid — «Akt sverka» belgisi uchun: yangi xarid faqat «Ha» bo'lsa omborga kiradi (lib/ombor-transfer.ts)
+const JADVALLAR = ["Xarid_Savat", "Sotuv_Savat", "Sotuv_savat_dollar", "Foydalanuvchi", "Xarid"];
 
 interface Hisob { inv: Record<string, Record<string, number>>; shop: Set<string>; agentOmbor: Record<string, string> }
 
@@ -14,7 +15,7 @@ function hisobla(rr: Record<string, SheetData>): Hisob | null {
   if (!JADVALLAR.every(k => rr[k]?.headers?.length && !rr[k].error)) return null;
   const users = (rr["Foydalanuvchi"].data || []) as FoydalanuvchiLike[];
   const shop = shopWarehouseSet(users);
-  const { inv } = computeInvByOmbor(rr["Xarid_Savat"].data, rr["Sotuv_Savat"].data, rr["Sotuv_savat_dollar"].data, shop);
+  const { inv } = computeInvByOmbor(rr["Xarid_Savat"].data, rr["Sotuv_Savat"].data, rr["Sotuv_savat_dollar"].data, shop, kutilayotganXaridlar(rr["Xarid"].data));
   return { inv, shop, agentOmbor: omborByAgent(users) };
 }
 
