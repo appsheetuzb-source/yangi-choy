@@ -1,19 +1,21 @@
 "use client";
 import { fetchSheet, fetchSheetWhere, afterWrite } from "@/lib/sheet-cache";
 
-import { useEffect, useState, useRef, useMemo } from "react";
+import { Fragment, useEffect, useState, useRef, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import IzohSelect from "@/components/IzohSelect";
 import { useIzohOptions } from "@/lib/useIzohOptions";
 import { taminotchiNomi, ochirilganmi, nomiYoqolgan } from "@/lib/taminotchi-nom";
 import { useAuth } from "@/lib/AuthContext";
 import { adminKabi } from "@/lib/auth";
-import { xaridFoizi, foizMatn, qatorFoizi } from "@/lib/chegirma";
+import { xaridFoizi, foizMatn, foizKiritma, qatorFoizi } from "@/lib/chegirma";
 import { blokdagiDona, blokMosla, blokYukla, blokSaqla, blokTahrir, blokMatn } from "@/lib/blok";
 import { fmtSon } from "@/lib/birlik";
 import { xaridOmborlari, standartXaridOmbori, savatOmbori, boshqaOmborlilar } from "@/lib/xarid-ombor";
-import { aktQoidasidagiXarid, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
+import { OMBOR_BELGI, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
+import { omborBelgilariBilan, omborBelgisiniKuzat, omborBelgisiniYoz } from "@/lib/kutilayotgan-xarid";
 import XaridOmbor, { XaridOmborOgohi } from "@/components/XaridOmbor";
+import HaYoq from "@/components/HaYoq";
 import { matnEni } from "@/lib/matn-eni";
 import { belgiYoz, ozgarganlar } from "@/lib/belgi";
 import { eskirganlari, savatAlmashtir, savatOqi, savatTekshir, type Urinish } from "@/lib/savat-yoz";
@@ -22,6 +24,7 @@ interface Xarid {
   Xarid_ID: string; Sana: string; Sotuv_Raqami: string;
   Taminotchi_ID: string; Vaqt: string; Izoh: string; Yil: string; Oy: string;
   Akt_sverka?: string;
+  Omborga?: string;   // «Omborga» belgisi (lib/ombor-transfer.ts OMBOR_BELGI) — Akt sverka'dan alohida
 }
 interface XaridSavat {
   X_Savat: string; Xarid_ID: string; Mahsulot_ID: string; Ombor_ID: string;
@@ -83,6 +86,12 @@ function isoToSana(iso: string): string {
 }
 function num(v: string | number | undefined) {
   return parseFloat(String(v || "0").replace(/\s/g, "").replace(",", ".")) || 0;
+}
+// Mahsulot narxi BITTA valyutada (Prixod formasidagidek, app/xarid/page.tsx): ikkalasi yozilsa, qator xarid summasiga so'mda ham,
+// dollarda ham qo'shilib, ta'minotchi qarzi ortiqcha chiqardi. Mahsulot tanlanganda ikkala tan narxi ham qo'yiladi — birini o'chirish kerak
+function narxXatomi(r: SavatItem) {
+  if (!r.Mahsulot_ID || !r.Soni) return false;
+  return !!num(r.Narxi) === !!num(r.Narx_som);
 }
 function fmt(v: string | number | undefined) {
   const n = num(v); return n ? n.toLocaleString("ru-RU") : "0";
@@ -178,8 +187,22 @@ export default function XaridDetailPage() {
   const [editAsl, setEditAsl]               = useState<XaridSavat[]>([]);   // oyna ochilgandagi savat
   const urinish = useRef<Urinish>(new Map());   // shu oynadan boshlanib uzilib qolgan saqlash (lib/savat-yoz.ts)
   const [editSaving, setEditSaving]         = useState(false);
+  const [editNarxTekshir, setEditNarxTekshir] = useState(false);   // «Saqlash» bosilgan — narxi xato qatorlar ko'rsatiladi
 
   const [isAddMode, setIsAddMode] = useState(false);
+
+  // «Omborga» belgisi (lib/kutilayotgan-xarid.ts): Ha — xarid mahsulotlari omborga qo'shiladi, Yo'q — qo'shilmaydi
+  const [omborBand, setOmborBand] = useState(false);
+  async function omborgaBelgi(ha: boolean) {
+    if (!xarid) return;
+    setOmborBand(true);
+    const saqlandi = await omborBelgisiniYoz(xarid.Xarid_ID, ha);
+    if (saqlandi) setXarid(x => x ? { ...x, [OMBOR_BELGI]: ha ? "TRUE" : "FALSE" } : x);
+    setOmborBand(false);
+  }
+  // Belgi boshqa sahifada bosilib, javobi shu sahifa ochilgandan keyin kelsa ham — ekranda saqlangan qiymat ko'rinsin
+  useEffect(() => omborBelgisiniKuzat((xid, qiymat) =>
+    setXarid(x => x && String(x.Xarid_ID).trim() === xid ? { ...x, [OMBOR_BELGI]: qiymat } : x)), []);
 
   // Edit single savat item
   const [editRowItem, setEditRowItem]     = useState<XaridSavat | null>(null);
@@ -213,6 +236,7 @@ export default function XaridDetailPage() {
   // Jim yangilash xato bersa — joriy ma'lumot o'z holicha qoladi.
   function loadData(jim = false) {
     if (!jim) setLoading(true);
+    const boshlandi = Date.now();
     Promise.all([
       fetchSheetWhere("Xarid", "Xarid_ID", id),
       fetchSheetWhere("Xarid_Savat", "Xarid_ID", id),
@@ -222,7 +246,8 @@ export default function XaridDetailPage() {
       // Jim yangilashda xato javob kelsa (401/500/503 {error} yoki o'qish xatosi → headers bo'sh) — joriy ma'lumot
       // ekranda qoladi (aks holda xom javob bilan sahifa buzilardi yoki bo'shab qolardi)
       if (jim && [xR, xsR, tR, mR].some(r => (r as { error?: string }).error || !Array.isArray(r.data) || !r.headers?.length)) return;
-      const x = (xR.data as Xarid[])[0] || null;
+      // O'qish yo'lda turganda bosilgan «Omborga» belgisi eski javob bilan qaytib ketmasin (lib/kutilayotgan-xarid.ts)
+      const x = omborBelgilariBilan((xR.data as Xarid[]).slice(0, 1), boshlandi)[0] || null;
       setXarid(x);
       setSavat(xsR.data as XaridSavat[]);
       const t = tR.data as Taminotchi[];
@@ -244,10 +269,11 @@ export default function XaridDetailPage() {
   function openEdit() {
     if (!xarid) return;
     setIsAddMode(false);
+    setEditNarxTekshir(false);
     {
       const f = xaridFoizi(savat);
       setEditChegHa(f > 0);
-      setEditChegFoiz(f > 0 ? String(Math.round(f * 10) / 10) : "");
+      setEditChegFoiz(f > 0 ? foizKiritma(f) : "");
     }
     setEditTaminotchi(xarid.Taminotchi_ID);
     setEditIzoh(xarid.Izoh || "");
@@ -270,19 +296,31 @@ export default function XaridDetailPage() {
 
   async function handleUpdate() {
     if (!xarid || !editTaminotchi) return;
+    if (editSavat.some(narxXatomi)) { setEditNarxTekshir(true); return; }
     // Tahrirlashda sana o'zgartirilishi mumkin; qo'shish rejimida xaridning o'z sanasi
     const sana = (!isAddMode && isoToSana(editSana)) || xarid.Sana;
     setEditSaving(true);
     try {
       const [, mo, y] = sana.split(".");
       if (isAddMode) {
-        // Faqat yangi qatorlarni qo'shish — eskilarni o'chirmaslik
+        // Xaridning o'zi bazada borligi tekshiriladi: boshqa qurilmada o'chirilgan bo'lsa, mahsulot egasiz yozilib —
+        // Prixod ro'yxatida ko'rinmay, «Omborga» belgisisiz omborga qo'shilib qolardi (lib/kutilayotgan-xarid.ts)
+        const [bazadagi, bazaSavati] = await Promise.all([
+          savatOqi("Xarid", "Xarid_ID", xarid.Xarid_ID),
+          savatOqi("Xarid_Savat", "Xarid_ID", xarid.Xarid_ID),
+        ]);
+        if (!bazadagi || !bazaSavati) { alert("Saqlanmadi — internet aloqasini tekshirib, qayta urinib ko'ring."); return; }
+        if (!bazadagi.length) { alert("Bu xarid o'chirilgan — mahsulot qo'shilmadi."); afterWrite("Xarid"); loadData(true); return; }
+        // Faqat yangi qatorlarni qo'shish — eskilarni o'chirmaslik. Qator kaliti (X_Savat) — oynadagi qatorning o'z id'si:
+        // oldingi urinishda bazaga yozilib, javobi kelmay qolgan qator (internet uzildi, server 502 qaytardi) qayta
+        // bosilganda IKKINCHI marta yozilmaydi. Yozilmagani oynada qoladi: qayta bosilsa faqat o'sha yoziladi
+        const bazadagiQator = new Map(bazaSavati.map(q => [String(q.X_Savat ?? "").trim(), q]));
+        const yozilgan = new Set<string>(), yozilmagan = new Set<string>();
         for (let i = 0; i < editSavat.length; i++) {
           const r = editSavat[i]; if (!r.Mahsulot_ID || !r.Soni) continue;
           const m = mMap[r.Mahsulot_ID];
-          await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sheet: "Xarid_Savat", row: {
-              X_Savat: uid(), Yil: y, Oy: mo.replace(/^0/, ""), Sana: sana,
+          const qator: Record<string, string> = {
+              X_Savat: r.id, Yil: y, Oy: mo.replace(/^0/, ""), Sana: sana,
               Raqam: String(savat.length + i + 1), Xarid_ID: xarid.Xarid_ID, Ombor_ID: editOmborEff || m?.Ombor_ID || "",
               Mahsulot_ID: r.Mahsulot_ID, Soni: r.Soni, Blok: blokSaqla(r), Narxi: r.Narxi, Narx_som: r.Narx_som,
               // Chegirma saqlanadi va summalarga qo'llanadi (avval Foiz:"" yozilib yo'qolardi,
@@ -295,7 +333,22 @@ export default function XaridDetailPage() {
                 Summa_Som: String(num(r.Soni) * num(r.Narx_som) * k),
               }; })(),
               Vaqt: sana,
-            } }) });
+          };
+          // Oldingi urinishda yozilib, javobi kelmagan qator: keyin oynada tuzatilgan bo'lsa — bazadagisi tuzatiladi, aks holda
+          // tegilmaydi (qator raqami solishtirilmaydi — u savatdagi qatorlar soniga qarab siljiydi)
+          const bor = bazadagiQator.get(r.id);
+          const farq = bor ? ozgarganlar<Record<string, string>>(bor, qator) : {};
+          delete farq.X_Savat; delete farq.Raqam;
+          const yozildi = bor
+            ? !Object.keys(farq).length || await belgiYoz("Xarid_Savat", "X_Savat", r.id, farq as Record<string, string>)
+            : await fetch("/api/sheets", { method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sheet: "Xarid_Savat", row: qator }) }).then(res => res.ok).catch(() => false);
+          (yozildi ? yozilgan : yozilmagan).add(r.id);
+        }
+        if (yozilmagan.size) {
+          // Oynadan faqat yozilganlari olinadi — qolgan qatorlarga tegilmaydi
+          afterWrite("Xarid_Savat"); setEditSavat(p => p.filter(q => !yozilgan.has(q.id))); loadData(true);
+          alert(`${yozilmagan.size} ta mahsulot saqlanmadi — oynada qoldi, «Saqlash»ni yana bosing.`); return;
         }
       } else {
         // Tahrirlash — xarid ma'lumotlarini yangilash + savatni to'liq almashtirish
@@ -343,6 +396,14 @@ export default function XaridDetailPage() {
     if (!xarid) return;
     const first = mahsulotlar[0];
     setIsAddMode(true);
+    setEditNarxTekshir(false);
+    // Yangi mahsulotga xarid chegirmasi qo'llanadi (handleUpdate). Avval tahrir oynasidan qolgan holat ishlatilib,
+    // chegirmali xaridga qo'shilgan mahsulot chegirmasiz yozilardi — xarid summasi va ta'minotchi qarzi ortiqcha chiqardi
+    {
+      const f = xaridFoizi(savat);
+      setEditChegHa(f > 0);
+      setEditChegFoiz(f > 0 ? foizKiritma(f) : "");
+    }
     setEditOmbor(""); setEditOmborOzgardi(false);
     setEditTaminotchi(xarid.Taminotchi_ID);
     setEditIzoh(xarid.Izoh || "");
@@ -437,7 +498,7 @@ export default function XaridDetailPage() {
   function openCheg() {
     const f = xaridFoizi(savat);
     setChegHa(f > 0);
-    setChegFoiz(f > 0 ? String(Math.round(f * 10) / 10) : "");
+    setChegFoiz(f > 0 ? foizKiritma(f) : "");
     setChegOpen(true);
   }
 
@@ -529,8 +590,9 @@ export default function XaridDetailPage() {
   return (
     <>
       {/* ── Header ── */}
-      <header className="header" style={{ borderBottom: "1px solid var(--border)" }}>
-        <div className="header__inner" style={{ gap: isMobile ? 10 : 12, flexWrap: isMobile ? "wrap" : "nowrap" }}>
+      {/* Balandlik qat'iy emas (eng kami --header-h): tor ekranda sarlavha o'ralsa — sarlavha cho'ziladi, kontent ustiga chiqmaydi */}
+      <header className="header" style={{ borderBottom: "1px solid var(--border)", height: "auto", minHeight: "var(--header-h)" }}>
+        <div className="header__inner" style={{ gap: isMobile ? 10 : 12, flexWrap: isMobile ? "wrap" : "nowrap", height: "auto", minHeight: "calc(var(--header-h) - 1px)", paddingTop: 6, paddingBottom: 6 }}>
           <button onClick={() => router.back()}
             style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", border: "1px solid var(--border)", borderRadius: "var(--radius)", background: "var(--white)", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--text-2)", flexShrink: 0 }}>
             <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7"/></svg>
@@ -541,13 +603,9 @@ export default function XaridDetailPage() {
               <h1 style={{ fontSize: isMobile ? 17 : 20, fontWeight: 800, lineHeight: 1.2 }}>Xarid #{raqam}</h1>
               <p style={{ fontSize: 12, color: "var(--text-3)", marginTop: 2 }}>
                 {xarid.Sana}
-                {/* Xarid qaysi omborga tushgan */}
-                {xaridOmbori.hammasi.length > 0 && <> · Ombor: <b data-xarid-ombor-sarlavha="" style={{ color: "var(--text-2)" }}>{xaridOmbori.hammasi.map(omborNomi).join(", ")}</b></>}
+                {/* Xarid qaysi omborga tushgan — telefonda sarlavha tor, pastda (kontent boshida) ko'rsatiladi */}
+                {!isMobile && xaridOmbori.hammasi.length > 0 && <> · Ombor: <b data-xarid-ombor-sarlavha="" style={{ color: "var(--text-2)" }}>{xaridOmbori.hammasi.map(omborNomi).join(", ")}</b></>}
               </p>
-              {/* Yangi xarid omborga faqat «Akt sverka = Ha» bo'lganda qo'shiladi (lib/ombor-transfer.ts); eski xaridlarda ko'rsatilmaydi */}
-              {aktQoidasidagiXarid(xarid as unknown as Record<string, unknown>) && (xaridOmborgaKirgan(xarid as unknown as Record<string, unknown>)
-                ? <p data-xarid-akt-holat="ha" style={{ fontSize: 12, fontWeight: 700, color: "#16a34a", marginTop: 3 }}>✓ Omborga qo&apos;shilgan (Akt sverka: Ha)</p>
-                : <p data-xarid-akt-holat="yoq" style={{ fontSize: 12, fontWeight: 700, color: "#b45309", marginTop: 3 }}>⏳ Omborga hali qo&apos;shilmagan — Akt sverka «Ha» qilinganda qo&apos;shiladi</p>)}
             </div>
             <button onClick={() => {
                 if (!xarid) return;
@@ -571,6 +629,28 @@ export default function XaridDetailPage() {
       </header>
 
       <div className="page-content" style={{ maxWidth: 1000 }}>
+
+        {isMobile && xaridOmbori.hammasi.length > 0 && (
+          <p style={{ fontSize: 12.5, color: "var(--text-3)", marginBottom: 10 }}>
+            Ombor: <b data-xarid-ombor-sarlavha="" style={{ color: "var(--text-2)" }}>{xaridOmbori.hammasi.map(omborNomi).join(", ")}</b>
+          </p>
+        )}
+        {/* «Omborga» belgisi (lib/ombor-transfer.ts): Ha — xarid mahsulotlari omborga qo'shilgan, Yo'q — qo'shilmagan.
+            «Akt sverka» — pul hisob-kitobi, bunga aloqasi yo'q. Sarlavhada emas: telefonda sarlavha tor — uzun satr uni cho'zib yuborardi */}
+        {(() => {
+          const kirgan = xaridOmborgaKirgan(xarid as unknown as Record<string, unknown>);
+          return (
+            <div data-xarid-ombor-holat={kirgan ? "ha" : "yoq"} style={{ display: "flex", alignItems: "center", gap: "8px 12px", flexWrap: "wrap", background: kirgan ? "#f0fdf4" : "#fffbeb", border: `1px solid ${kirgan ? "#bbf7d0" : "#fde68a"}`, borderRadius: "var(--radius)", padding: "8px 12px", marginBottom: isMobile ? 12 : 16 }}>
+              <p style={{ flex: "1 1 220px", fontSize: 13, fontWeight: 700, color: kirgan ? "#15803d" : "#b45309", lineHeight: 1.4 }}>
+                {kirgan ? "✓ Mahsulotlar omborga qo'shilgan" : "⏳ Mahsulotlar omborga hali qo'shilmagan — «Ha» bosilganda qo'shiladi"}
+              </p>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)" }}>Omborga</span>
+                <HaYoq nom="omborga" ha={kirgan} band={omborBand} onTanla={omborgaBelgi}/>
+              </span>
+            </div>
+          );
+        })()}
 
         {/* ── Stats ── */}
         <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3,1fr)", gap: isMobile ? 10 : 16, marginBottom: isMobile ? 16 : 24 }}>
@@ -742,9 +822,10 @@ export default function XaridDetailPage() {
       </div>
 
       {/* ── Yangi mahsulot Modal (add mode) ── */}
+      {/* Saqlanayotganda oyna yopilmaydi: yopilib «Tahrirlash» ochilsa, saqlash natijasi uning ro'yxatini almashtirib yuborardi */}
       {editOpen && isAddMode && (
         <div style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(15,42,76,.42)", backdropFilter: "blur(4px)", display: "flex", alignItems: isMobile ? "flex-end" : "center", justifyContent: "center", padding: isMobile ? 0 : 20 }}
-          onClick={() => setEditOpen(false)}>
+          onClick={() => { if (!editSaving) setEditOpen(false); }}>
           <div style={{ background: "var(--white)", borderRadius: isMobile ? "20px 20px 0 0" : 16, width: isMobile ? "100%" : "97vw", maxWidth: isMobile ? "100%" : 900, height: isMobile ? undefined : "92vh", maxHeight: isMobile ? "92dvh" : undefined, display: "flex", flexDirection: "column", overflow: "hidden" }}
             onClick={e => e.stopPropagation()}>
             <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "20px 24px", borderBottom: "1px solid var(--border)" }}>
@@ -755,7 +836,7 @@ export default function XaridDetailPage() {
                 <h2 style={{ fontSize: 17, fontWeight: 800, marginBottom: 2 }}>Yangi mahsulot qo&apos;shish</h2>
                 <p style={{ fontSize: 12, color: "var(--text-3)" }}>Xarid #{raqam} — {tNomi}</p>
               </div>
-              <button onClick={() => setEditOpen(false)} style={{ width: 36, height: 36, borderRadius: 8, border: "1px solid var(--border)", background: "var(--white)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <button onClick={() => { if (!editSaving) setEditOpen(false); }} disabled={editSaving} style={{ width: 36, height: 36, borderRadius: 8, border: "1px solid var(--border)", background: "var(--white)", cursor: editSaving ? "default" : "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/></svg>
               </button>
             </div>
@@ -776,6 +857,12 @@ export default function XaridDetailPage() {
                       ? "$" + (num(s.Soni) * num(s.Narxi)).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                       : "—"
                   : "—";
+                const narxXato = editNarxTekshir && narxXatomi(s);
+                const ikkalasi = narxXato && !!num(s.Narxi) && !!num(s.Narx_som);
+                const narxChegara = narxXato ? "1px solid #ef4444" : "1px solid var(--border)";
+                const ikkalasiIzoh = ikkalasi && (
+                  <p data-narx-xato="" style={{ fontSize: 11, fontWeight: 600, color: "#ef4444", margin: isMobile ? "6px 0 0" : "0 0 8px" }}>So&apos;m va dollar narxlardan birini tanlash kerak</p>
+                );
                 if (isMobile) return (
                   <div key={s.id} style={{ marginBottom: 10, padding: "10px 12px", background: "var(--bg-2)", borderRadius: "var(--radius)", border: "1px solid var(--border)" }}>
                     <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
@@ -791,15 +878,17 @@ export default function XaridDetailPage() {
                             style={{ width: 56, padding: "8px 6px", border: "1px solid var(--border)", borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", textAlign: "center" }}/>}
                       <DBlokIzoh s={s} mMap={mMap} style={{ order: 9, flexBasis: "100%" }}/>
                       <input value={s.Narxi} onChange={e => updateEditItem(s.id, "Narxi", e.target.value)} placeholder="$" inputMode="decimal"
-                        style={{ width: 74, padding: "8px 6px", border: "1px solid var(--border)", borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", color: "#2563eb", textAlign: "center" }}/>
+                        style={{ width: 74, padding: "8px 6px", border: narxChegara, borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", color: "#2563eb", textAlign: "center" }}/>
                       <input value={s.Narx_som} onChange={e => updateEditItem(s.id, "Narx_som", e.target.value)} placeholder="so'm" inputMode="decimal"
-                        style={{ width: 86, padding: "8px 6px", border: "1px solid var(--border)", borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", textAlign: "center" }}/>
+                        style={{ width: 86, padding: "8px 6px", border: narxChegara, borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", textAlign: "center" }}/>
                       <span style={{ flex: 1, minWidth: 0, textAlign: "right", fontSize: 13, fontWeight: 800, color: num(s.Narx_som) > 0 ? "var(--text)" : "#2563eb" }}>= {jamiTxt}</span>
                     </div>
+                    {ikkalasiIzoh}
                   </div>
                 );
                 return (
-                <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                <Fragment key={s.id}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: ikkalasi ? 2 : 8 }}>
                   <div style={{ flex: 3, minWidth: 0 }}>
                     <SearchSelect items={mItems} value={s.Mahsulot_ID} onChange={v => updateEditItem(s.id, "Mahsulot_ID", v)} placeholder="Mahsulot..."/>
                   </div>
@@ -809,9 +898,9 @@ export default function XaridDetailPage() {
                     : <input type="number" value={s.Soni} onChange={e => updateEditItem(s.id, "Soni", e.target.value)} placeholder="Miqdor"
                         style={{ width: 90, padding: "10px 10px", border: "1px solid var(--border)", borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", textAlign: "center" }}/>}
                   <input value={s.Narxi} onChange={e => updateEditItem(s.id, "Narxi", e.target.value)} placeholder="Narx ($)"
-                    style={{ width: 100, padding: "10px 10px", border: "1px solid var(--border)", borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", color: "#2563eb", textAlign: "center" }}/>
+                    style={{ width: 100, padding: "10px 10px", border: narxChegara, borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", color: "#2563eb", textAlign: "center" }}/>
                   <input value={s.Narx_som} onChange={e => updateEditItem(s.id, "Narx_som", e.target.value)} placeholder="Narx (so'm)"
-                    style={{ width: 120, padding: "10px 10px", border: "1px solid var(--border)", borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", textAlign: "center" }}/>
+                    style={{ width: 120, padding: "10px 10px", border: narxChegara, borderRadius: "var(--radius)", fontSize: 13, fontWeight: 600, outline: "none", textAlign: "center" }}/>
                   <div style={{ minWidth: 110, padding: "10px 10px", background: "var(--bg)", borderRadius: "var(--radius)", fontSize: 13, fontWeight: 700, textAlign: "right", color: num(s.Narx_som) > 0 ? "var(--text)" : "#2563eb" }}>
                     {jamiTxt}
                   </div>
@@ -820,6 +909,8 @@ export default function XaridDetailPage() {
                     −
                   </button>
                 </div>
+                {ikkalasiIzoh}
+                </Fragment>
                 );
               })}
               <button onClick={() => { const first = mahsulotlar[0]; setEditSavat(p => [...p, { id: uid(), Mahsulot_ID: first?.Mahsulot_ID || "", Soni: "", Narxi: first?.Tan_dollar || "", Narx_som: first?.Tan_som || "", Foiz: xaridFoizi(savat) > 0 ? String(xaridFoizi(savat)) : "" }]); }}
@@ -834,9 +925,15 @@ export default function XaridDetailPage() {
                   {editJamiUsd > 0 && <span style={{ fontSize: 14, fontWeight: 700, color: "#2563eb" }}>{fmtUsd(editJamiUsd)}</span>}
                 </div>
               )}
+              {/* Xarid chegirmasi yangi mahsulotga ham qo'llanadi (openAddItem) — summa chegirmagacha ko'rsatilgan */}
+              {editChegHa && num(editChegFoiz) > 0 && (
+                <p data-qoshish-chegirma="" style={{ marginTop: 6, textAlign: "right", fontSize: 12, fontWeight: 700, color: "#b45309" }}>
+                  {`Xarid chegirmasi −${foizMatn(num(editChegFoiz))} qo'llanadi`}
+                </p>
+              )}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, padding: "16px 24px", borderTop: "1px solid var(--border)" }}>
-              <button className="btn btn--outline" onClick={() => setEditOpen(false)}>Bekor</button>
+              <button className="btn btn--outline" disabled={editSaving} onClick={() => { if (!editSaving) setEditOpen(false); }}>Bekor</button>
               <button className="btn btn--primary" onClick={handleUpdate}
                 disabled={editSaving || editSavat.filter(s => s.Mahsulot_ID && s.Soni).length === 0}>
                 {editSaving && <span className="spinner"/>} Saqlash

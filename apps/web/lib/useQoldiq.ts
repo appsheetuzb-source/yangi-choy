@@ -3,19 +3,21 @@
 // Hisob «Mahsulot va ombor» sahifasidagi bilan bir xil (lib/ombor-transfer.ts computeInvByOmbor, manbaOmbor).
 import { useCallback, useEffect, useState } from "react";
 import { fetchSheets, fetchSheetsYangi, type SheetData } from "./sheet-cache";
-import { computeInvByOmbor, kutilayotganXaridlar, manbaOmbor, omborByAgent, shopWarehouseSet, type FoydalanuvchiLike } from "./ombor-transfer";
+import { computeInvByOmbor, manbaOmbor, omborByAgent, shopWarehouseSet, type FoydalanuvchiLike } from "./ombor-transfer";
+import { kutilayotganXaridlarAniq } from "./kutilayotgan-xarid";
 
-// Xarid — «Akt sverka» belgisi uchun: yangi xarid faqat «Ha» bo'lsa omborga kiradi (lib/ombor-transfer.ts)
+// Xarid — «Omborga» belgisi uchun: xarid faqat «Omborga: Ha» bo'lsa omborga kiradi (lib/ombor-transfer.ts)
 const JADVALLAR = ["Xarid_Savat", "Sotuv_Savat", "Sotuv_savat_dollar", "Foydalanuvchi", "Xarid"];
 
 interface Hisob { inv: Record<string, Record<string, number>>; shop: Set<string>; agentOmbor: Record<string, string> }
 
-function hisobla(rr: Record<string, SheetData>): Hisob | null {
+async function hisobla(rr: Record<string, SheetData>): Promise<Hisob | null> {
   // Birortasi to'liq kelmasa — noto'g'ri raqam ko'rsatilmaydi
   if (!JADVALLAR.every(k => rr[k]?.headers?.length && !rr[k].error)) return null;
   const users = (rr["Foydalanuvchi"].data || []) as FoydalanuvchiLike[];
   const shop = shopWarehouseSet(users);
-  const { inv } = computeInvByOmbor(rr["Xarid_Savat"].data, rr["Sotuv_Savat"].data, rr["Sotuv_savat_dollar"].data, shop, kutilayotganXaridlar(rr["Xarid"].data));
+  const kutilayotgan = await kutilayotganXaridlarAniq(rr["Xarid_Savat"].data, rr["Xarid"].data);
+  const { inv } = computeInvByOmbor(rr["Xarid_Savat"].data, rr["Sotuv_Savat"].data, rr["Sotuv_savat_dollar"].data, shop, kutilayotgan);
   return { inv, shop, agentOmbor: omborByAgent(users) };
 }
 
@@ -30,9 +32,9 @@ export function useQoldiq(faol: boolean, yangila?: unknown, yangila2?: unknown) 
     if (!faol) return;
     let tirik = true;
     fetchSheets(JADVALLAR)
-      .then(rr => { const x = tirik ? hisobla(rr) : null; if (x) setH(x); })
+      .then(async rr => { const x = tirik ? await hisobla(rr) : null; if (x && tirik) setH(x); })
       .then(() => fetchSheetsYangi(JADVALLAR))
-      .then(rr => { const x = tirik ? hisobla(rr) : null; if (x) setH(x); })
+      .then(async rr => { const x = tirik ? await hisobla(rr) : null; if (x && tirik) setH(x); })
       .catch(() => {});
     return () => { tirik = false; };
   }, [faol, yangila, yangila2]);

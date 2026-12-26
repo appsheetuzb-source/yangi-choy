@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSheetData, getSheetNames, getMultipleSheets, getSheetDataWhere, appendRow, appendRows, updateRow, deleteRow } from "@/lib/sheets";
+import { getSheetData, getSheetNames, getMultipleSheets, getSheetDataWhere, appendRow, appendRows, updateRow, deleteRow, ustunSaqlanadimi } from "@/lib/sheets";
 import { sessiyaYarat, sessiyaCookie, parolIzi } from "@/lib/sessiya";
 import {
   sessiyaTalab, adminmi, adminQoladimi, ADMIN_QOLSIN, foydalanuvchiJadvalimi, foydalanuvchilar, maxfiyniOlibTashla, maxfiyUstunmi, jadvalNomiTogrimi,
 } from "@/lib/sessiya-server";
 import { TOKEN_RE, CHAT_RE } from "@/lib/telegram-server";
 import { parseOynalar } from "@/lib/oynalar";
+import { OMBOR_BELGI } from "@/lib/ombor-transfer";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -63,8 +64,15 @@ function oynalarMaydoni(row: Record<string, unknown>): string | null {
 const OYNALAR_USTUNI_YOQ = "Oynalar saqlanmadi: bazada «Oynalar» ustuni yo'q. Serverni qayta ishga tushirish kerak.";
 async function oynalarUstuniYoqmi(rows: Record<string, unknown>[]): Promise<boolean> {
   if (!rows.some(r => tr(r.Oynalar) !== "")) return false;
-  const { headers } = await getSheetData("Foydalanuvchi");
-  return !(headers || []).includes("Oynalar");
+  return !await ustunSaqlanadimi("Foydalanuvchi", "Oynalar");
+}
+
+// Prixod «Omborga» belgisi (Xarid.Omborga, lib/ombor-transfer.ts): ustun bazada bo'lmasa (server ishga tushishidagi
+// migratsiya o'tmagan) belgi jimgina tushib qolardi — ekranda «Ha» ko'rinib, mahsulot omborga qo'shilmasdi.
+const OMBOR_USTUNI_YOQ = "Saqlanmadi: bazada «Omborga» ustuni yo'q. Serverni qayta ishga tushirish kerak.";
+async function omborUstuniYoqmi(sheet: string, row: Record<string, unknown>): Promise<boolean> {
+  if (tr(sheet).toLowerCase() !== "xarid" || tr(row[OMBOR_BELGI]) === "") return false;
+  return !await ustunSaqlanadimi(sheet, OMBOR_BELGI);
 }
 
 export async function GET(request: NextRequest) {
@@ -171,6 +179,8 @@ export async function PUT(request: NextRequest) {
         }
       }
     }
+
+    if (await omborUstuniYoqmi(sheet, payload)) return json({ error: OMBOR_USTUNI_YOQ }, { status: 500 });
 
     await updateRow(sheet, idColumn, idValue, payload as Record<string, string>);
     const res = json({ success: true });

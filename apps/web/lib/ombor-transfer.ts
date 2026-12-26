@@ -6,7 +6,7 @@
 //
 // Qoldiq (har ombor w, mahsulot p):
 //   INV[w][p] = Σ Xarid[Ombor_ID=w] + Σ Sotuv[Ombor_2=w] − Σ Sotuv[Ombor_ID=w]
-//   (Xarid — omborga kirgan xaridlar: yangi xarid faqat «Akt sverka = Ha» bo'lsa, pastda xaridOmborgaKirgan)
+//   (Xarid — omborga kirgan xaridlar: Prixod «Omborga» belgisi bo'yicha, pastda xaridOmborgaKirgan)
 // Global qoldiq: G[p] = Σ_w INV[w][p] = Σ Xarid − Σ(Ombor_2 BO'SH) Sotuv
 // (Transfer qatorlari — Ombor_2 to'la — global hisobda o'zaro qisqaradi, double-count bo'lmaydi.)
 
@@ -102,35 +102,32 @@ export function ombor2Key(sampleRow?: Record<string, unknown> | null): string {
 function numv(v: unknown) { return parseFloat(String(v ?? "0").replace(/\s/g, "").replace(",", ".")) || 0; }
 
 /**
- * Prixod «Akt sverka» qoidasi (2026-12-24, foydalanuvchi qarori): YANGI xarid omborga FAQAT «Akt sverka = Ha»
- * bo'lganda qo'shiladi — «Yo'q» turgan yangi xarid qoldiqqa kirmaydi, «Ha» bosilishi bilan kiradi.
- * ESKI xaridlar (raqami 1103 gacha) avvalgidek DOIM hisoblanadi: ularning ko'pi «Ha» qilinmagan (iyun nusxasida
- * 2 860 qatordan 808 tasi), qoidani ularga qo'llash yuzlab mahsulot qoldig'ini birdan minusga tushirardi.
- * Yangi = Prixod raqami (Xarid.Sotuv_Raqami) AKT_QOIDA_RAQAM dan boshlab; raqam biror sabab bilan kichik yozilib
- * qolsa ham — sanasi AKT_QOIDA_SANA yoki undan keyin bo'lsa.
+ * Prixod «Omborga» belgisi (2026-12-25, foydalanuvchi qarori): xarid mahsulotlari omborga «Omborga: Ha» bo'lganda
+ * qo'shiladi, «Yo'q» bo'lsa qo'shilmaydi. «Akt sverka» — pul hisob-kitobi (ta'minotchi bilan solishtirish), omborga
+ * ALOQASI YO'Q (24.12 dagi birinchi variantda ombor shunga bog'langan edi — bu xato edi).
+ * Belgi qo'yilmagan xarid (ustun bo'sh — belgidan oldingi yozuvlar):
+ *   ESKI (raqami OMBOR_QOIDA_RAQAM dan kichik yoki yo'q) — avvalgidek omborda;
+ *   YANGI (raqami OMBOR_QOIDA_RAQAM dan boshlab) — tasdiqlanmagan, omborda emas. Yangi xarid formasi «Yo'q» yozadi.
+ * Belgi qo'yilsa — u hal qiladi (eski xaridda ham). Sana hisobga OLINMAYDI: eski xarid sanasi tahrirda keyingi
+ * kunga o'zgartirilsa ham u ombordan chiqib ketmasin. Yangi xarid raqami doim shundan boshlanadi (app/xarid/page.tsx handleSave).
  */
-export const AKT_QOIDA_RAQAM = 1104;
-export const AKT_QOIDA_SANA = "2026-12-25";
+export const OMBOR_BELGI = "Omborga";
+export const OMBOR_QOIDA_RAQAM = 1104;
 
-/** "24.12.2026" → "2026-12-24" (solishtirish uchun); tanilmasa "" */
-function sanaKalit(v: unknown): string {
-  const m = t(v).match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
-  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
+/** Belgi qo'yilmaganda yangi xarid hisoblanadimi (raqami OMBOR_QOIDA_RAQAM dan boshlab) — eski xaridlar emas */
+export function omborQoidasidagiXarid(x: Record<string, unknown>): boolean {
+  return numv(x.Sotuv_Raqami) >= OMBOR_QOIDA_RAQAM;
 }
 
-/** Xarid «Akt sverka» qoidasiga tushadimi (yangi xarid) — eski xaridlar tushmaydi */
-export function aktQoidasidagiXarid(x: Record<string, unknown>): boolean {
-  if (numv(x.Sotuv_Raqami) >= AKT_QOIDA_RAQAM) return true;
-  const s = sanaKalit(x.Sana);
-  return !!s && s >= AKT_QOIDA_SANA;
-}
-
-/** Xarid mahsulotlari omborga KIRGANMI: eski xarid — doim; yangisi — faqat «Akt sverka = Ha» (lib/belgi.ts belgiHa bilan bir xil o'qiladi) */
+/** Xarid mahsulotlari omborga KIRGANMI: «Omborga» belgisi (lib/belgi.ts belgiHa kabi o'qiladi); qo'yilmagan bo'lsa — eskisi ha, yangisi yo'q */
 export function xaridOmborgaKirgan(x: Record<string, unknown>): boolean {
-  return !aktQoidasidagiXarid(x) || t(x.Akt_sverka).toUpperCase() === "TRUE";
+  const v = t(x[OMBOR_BELGI]).toUpperCase();
+  if (v === "TRUE") return true;
+  if (v === "FALSE") return false;
+  return !omborQoidasidagiXarid(x);
 }
 
-/** Omborga hali KIRMAGAN xaridlar (yangi, «Akt sverka» «Yo'q») — Xarid_ID to'plami (computeInvByOmbor uchun) */
+/** Omborga hali KIRMAGAN xaridlar («Omborga: Yo'q») — Xarid_ID to'plami (computeInvByOmbor uchun) */
 export function kutilayotganXaridlar(xaridlar: Record<string, unknown>[] | undefined | null): Set<string> {
   const s = new Set<string>();
   for (const x of xaridlar || []) { const id = t(x.Xarid_ID); if (id && !xaridOmborgaKirgan(x)) s.add(id); }
@@ -139,7 +136,7 @@ export function kutilayotganXaridlar(xaridlar: Record<string, unknown>[] | undef
 
 /**
  * Per-ombor inventar hisobi (mahsulot va omborlar sahifalari uchun YAGONA manba).
- *   Xarid_Savat  → +Soni  Ombor_ID ga (kirim) — `kutilayotgan` xaridlar qatorlari bundan mustasno (Akt sverka qoidasi)
+ *   Xarid_Savat  → +Soni  Ombor_ID ga (kirim) — `kutilayotgan` xaridlar qatorlari bundan mustasno («Omborga: Yo'q»)
  *   Sotuv_*      → −Soni  Ombor_ID dan (chiqim/manba); Ombor_2 to'la bo'lsa +Soni Ombor_2 ga (transfer qabul)
  * Qaytadi: inv[ombor][mahsulot] va global[mahsulot] (barcha omborlar yig'indisi — transferlar qisqaradi).
  */

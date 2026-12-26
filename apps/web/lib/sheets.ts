@@ -95,6 +95,19 @@ export function resetPgColumnCache() {
   for (const k of Object.keys(_pgCols)) delete _pgCols[k];
 }
 
+/**
+ * Shu ustunga yozilgan qiymat haqiqatan SAQLANADIMI — yozuvlar (pgUpdateRow, pgAppendRow) bilan bir manbadan: PG'da ustunlar
+ * keshi. Jonli `SELECT *` sarlavhasi bo'yicha tekshirilsa, ustun server ishlab turganda qo'shilganda tekshiruv o'tib, yozuv esa
+ * eski kesh bo'yicha jimgina tushib qolardi. Keshda bo'lmasa — kesh bir marta yangilanadi. Sheets'da — varaq sarlavhasi.
+ */
+export async function ustunSaqlanadimi(sheetName: string, column: string): Promise<boolean> {
+  if (!USE_POSTGRES) return ((await getSheetData(sheetName)).headers || []).includes(column);
+  const table = pgTable(sheetName);
+  if ((await pgColumns(table)).includes(column)) return true;
+  delete _pgCols[table];
+  return (await pgColumns(table)).includes(column);
+}
+
 function pgResultToSheet(r: QueryResult<Record<string, unknown>>): { headers: string[]; data: Record<string, string>[] } {
   const headers = r.fields.map((f) => f.name).filter((n) => n !== "_ord");
   const data = r.rows.map((row) => {

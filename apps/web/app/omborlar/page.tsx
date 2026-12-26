@@ -1,7 +1,8 @@
 "use client";
 import { fetchSheet, afterWrite } from "@/lib/sheet-cache";
 import { ozgarganlar } from "@/lib/belgi";
-import { computeInvByOmbor, kutilayotganXaridlar, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
+import { computeInvByOmbor, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
+import { kutilayotganXaridlarAniq } from "@/lib/kutilayotgan-xarid";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { birlikOf, boshJami, qoshJami, fmtJami } from "@/lib/birlik";
 
@@ -69,14 +70,15 @@ export default function OmborlarPage() {
       fetchSheet("Mahsulot").catch(() => ({ data: [] })),
       fetchSheet("Foydalanuvchi").catch(() => ({ data: [] })),
       fetchSheet("Xarid").catch(() => ({ data: [] })),
-    ]).then(([ssR, ssdR, xsR, mR, fR, xR]) => {
+    ]).then(async ([ssR, ssdR, xsR, mR, fR, xR]) => {
       const shopWH = shopWarehouseSet((fR.data as FoydalanuvchiLike[]) || []);
       const { inv } = computeInvByOmbor(
         xsR.data as Record<string, string>[],
         ssR.data as Record<string, string>[],
         ssdR.data as Record<string, string>[],
         shopWH,
-        kutilayotganXaridlar(xR.data as Record<string, string>[]),   // yangi xarid faqat «Akt sverka = Ha» bo'lsa kiradi
+        // xarid faqat «Omborga: Ha» bo'lsa kiradi (Akt sverka'ga bog'liq emas); Xarid keshi savatdan eski bo'lsa — yangidan o'qiladi
+        await kutilayotganXaridlarAniq(xsR.data as Record<string, string>[], xR.data as Record<string, string>[]),
       );
       const price: Record<string, { som: number; dollar: number; birlik: ReturnType<typeof birlikOf> }> = {};
       (mR.data as Record<string, string>[]).forEach(m => { if (m.Mahsulot_ID) price[m.Mahsulot_ID] = { som: num(m.Sotuv_som), dollar: num(m.Sotuv_dollar), birlik: birlikOf(m) }; });

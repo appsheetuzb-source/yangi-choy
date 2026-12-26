@@ -10,7 +10,8 @@ import ProductDrawer from "@/components/ProductDrawer";
 import { useAuth } from "@/lib/AuthContext";
 import { userOmborIds, adminKabi } from "@/lib/auth";
 import OmborBiriktirilmagan from "@/components/OmborBiriktirilmagan";
-import { computeInvByOmbor, kutilayotganXaridlar, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
+import { computeInvByOmbor, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
+import { kutilayotganXaridlarAniq } from "@/lib/kutilayotgan-xarid";
 
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -110,7 +111,7 @@ export default function MahsulotPage() {
       fetchSheet("Mijozlar"),
       fetchSheet("Foydalanuvchi"),
       fetchSheet("Xarid"),
-    ]).then(([ssRes, ssdRes, xsRes, sRes, mRes, fRes, xRes]) => {
+    ]).then(async ([ssRes, ssdRes, xsRes, sRes, mRes, fRes, xRes]) => {
       const n = (v: string | number | undefined) => parseFloat(String(v || "0").replace(/\s/g, "").replace(",", ".")) || 0;
       const som    = (ssRes.data  as Record<string, string>[]).reduce((s, r) => s + n(r.Summa_som), 0);
       const dollar = (ssdRes.data as Record<string, string>[]).reduce((s, r) => s + n(r.Summa),     0);
@@ -125,7 +126,8 @@ export default function MahsulotPage() {
         ssRes.data as Record<string, string>[],
         ssdRes.data as Record<string, string>[],
         shopWH,
-        kutilayotganXaridlar(xRes.data as Record<string, string>[]),   // yangi xarid faqat «Akt sverka = Ha» bo'lsa kiradi
+        // xarid faqat «Omborga: Ha» bo'lsa kiradi (Akt sverka'ga bog'liq emas); Xarid keshi savatdan eski bo'lsa — yangidan o'qiladi
+        await kutilayotganXaridlarAniq(xsRes.data as Record<string, string>[], xRes.data as Record<string, string>[]),
       );
       setInvByOmbor(inv);
       setGlobalBalans(global);

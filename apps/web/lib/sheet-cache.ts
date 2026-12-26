@@ -153,6 +153,14 @@ export async function fetchSheet(range: string): Promise<SheetData> {
   return ps[range];                                         // umuman yo'q / juda eski — kutamiz
 }
 
+// Hozirgi holat kerak bo'lganda (masalan Xarid keshi savatdan eskiroq — lib/kutilayotgan-xarid.ts): YANGI so'rov ketadi.
+// Shu paytgacha yo'lda turgan so'rovlarga qo'shilmaydi, ularning (eskiroq) javobi keyin kelsa ham keshga yozilmaydi.
+// Keshdagi nusxa O'CHIRILMAYDI: javob kelsa almashtiriladi, kelmasa (tarmoq) — boshqa sahifalar eski nusxa bilan ishlashda davom etadi.
+export async function fetchSheetTarmoqdan(range: string): Promise<SheetData> {
+  yozildi(range);
+  return fetchRangesNow([range])[range];
+}
+
 // So'rov manzili uzunligi chegarasi: sayt serveri (nginx) ~8 KB dan uzun URL'ni 414 bilan rad etadi.
 // Masalan "41 DOKON" mijozining 746 ta sotuv ID'si bitta so'rovga sig'masdi — so'rov rad etilib, mijoz
 // sahifasida barcha sotuv summalari 0 va qarz katta manfiy chiqardi. Shuning uchun ko'p qiymat BO'LAKLARGA

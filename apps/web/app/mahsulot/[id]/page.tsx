@@ -20,7 +20,7 @@ interface XaridSavat {
   X_Savat: string; Sana: string; Mahsulot_ID: string; Xarid_ID: string;
   Soni: string; Narxi: string; Narx_som: string; Summa_Som: string; Ombor_ID?: string;
 }
-interface Xarid { Xarid_ID: string; Taminotchi_ID: string; Sana: string; Sotuv_Raqami?: string; Akt_sverka?: string; }
+interface Xarid { Xarid_ID: string; Taminotchi_ID: string; Sana: string; Sotuv_Raqami?: string; Akt_sverka?: string; Omborga?: string; }
 interface Taminotchi { Taminotchi_ID: string; Ism: string; }
 interface SotuvSavatRow {
   Savat_ID: string; Sotuv_ID: string; Mahsulot_ID: string;
@@ -55,7 +55,8 @@ interface TxRow {
   qty: number;          // xom miqdor (Soni) — view bo'yicha kirim/chiqimga taqsimlash uchun
   srcOmbor: string;     // manba ombor (Ombor_ID)
   destOmbor: string;    // qabul ombor (Ombor_2) — faqat transferda
-  kutilmoqda?: boolean; // yangi xarid, «Akt sverka» «Yo'q» — omborga hali qo'shilmagan (lib/ombor-transfer.ts xaridOmborgaKirgan)
+  kutilmoqda?: boolean; // xarid «Omborga: Yo'q» — omborga hali qo'shilmagan (lib/ombor-transfer.ts xaridOmborgaKirgan)
+  ichki?: boolean;      // shu ko'rinishdagi omborlar orasida ko'chirish juftligi (chiqim + qabul) — qoldiqqa ta'siri 0
 }
 
 function num(v: string | number | undefined) {
@@ -198,7 +199,7 @@ export default function MahsulotDetailPage() {
         .map(r => {
           const xarid = xaridMap[r.Xarid_ID];
           const tNomi = xarid ? (taminotchiMap[xarid.Taminotchi_ID] || "Ta'minotchi") : "Ta'minotchi";
-          // Yangi xarid «Akt sverka = Ha» bo'lmaguncha omborga kirmaydi — ro'yxatda turadi, qoldiqqa qo'shilmaydi
+          // Xarid «Omborga: Ha» bo'lmaguncha omborga kirmaydi — ro'yxatda turadi, qoldiqqa qo'shilmaydi
           const kutilmoqda = !!xarid && !xaridOmborgaKirgan(xarid as unknown as Record<string, unknown>);
           return {
             id: r.X_Savat || Math.random().toString(),
@@ -206,7 +207,7 @@ export default function MahsulotDetailPage() {
             vaqt: "",
             manba: tNomi,
             manbaType: "taminotchi" as const,
-            izoh: kutilmoqda ? "Xarid · Akt sverka «Yo'q» — omborga hali qo'shilmagan" : "Xarid",
+            izoh: kutilmoqda ? "Xarid · «Omborga: Yo'q» — omborga hali qo'shilmagan" : "Xarid",
             kirim: kutilmoqda ? 0 : num(r.Soni),
             kutilmoqda,
             chiqim: 0,
@@ -337,10 +338,10 @@ export default function MahsulotDetailPage() {
           // lekin sotuv Chiqim ro'yxatida ko'rinadi.
           const dNom = omborNomi[dest] || "Do'kon ombori";
           return [
-            { ...t, kirim: 0, chiqim: qty, izoh: (t.izoh ? t.izoh + " · " : "") + "→ " + dNom },
+            { ...t, kirim: 0, chiqim: qty, izoh: (t.izoh ? t.izoh + " · " : "") + "→ " + dNom, ichki: true },
             { ...t, id: t.id + ":qabul", kirim: qty, chiqim: 0,
               manba: dNom, manbaType: "taminotchi" as const,
-              izoh: (t.izoh ? t.izoh + " · " : "") + "qabul (ko'chirish)" },
+              izoh: (t.izoh ? t.izoh + " · " : "") + "qabul (ko'chirish)", ichki: true },
           ];
         }
         return [{ ...t, kirim: 0, chiqim: qty }];
@@ -394,19 +395,23 @@ export default function MahsulotDetailPage() {
     })
     .reverse();
 
-  // Dona mahsulot qoldig'ida kasr («,5») — qaysi harakatlardan kelganini ko'rsatish (omborga kirmagan xarid hisobga olinmaydi)
-  const kasrQator = (t: TxRow) => bir === "dona" && !t.kutilmoqda && kasrmi(t.kirim - t.chiqim);
+  // Dona mahsulot qoldig'ida kasr («,5») bo'lsa — qaysi harakatlardan kelganini ko'rsatish. Qoldiq butun bo'lsa
+  // (12,5 + 37,5 = 50) tushuntiradigan narsa yo'q — ko'rsatilmaydi. Omborga kirmagan xarid va shu ko'rinishdagi
+  // ko'chirish juftligi (chiqim + qabul, yig'indisi 0) qoldiqqa ta'sir qilmaydi — sanalmaydi.
+  const kasrBalans = bir === "dona" && kasrmi(joriyBalans);
+  const kasrQator = (t: TxRow) => kasrBalans && !t.kutilmoqda && !t.ichki && kasrmi(t.kirim - t.chiqim);
   const kasrSoni = viewTxAll.filter(kasrQator).length;
   const qLower = q.trim().toLowerCase();
-  const filteredWithBalance = withBalance.filter(t => {
+  // Sana va qidiruv bo'yicha — yuqoridagi Kirim/Chiqim panellari ham shundan
+  const filteredOddiy = withBalance.filter(t => {
     if (!inRange(t.sana, dateFrom, dateTo)) return false;
-    if (faqatKasr && kasrSoni > 0 && !kasrQator(t)) return false;
     if (qLower) {
-      // Matn (mijoz nomi, izoh, sana) yoki raqam (summa, narx — bo'shliqlarsiz) bo'yicha
+      // Matn (mijoz nomi, izoh, sana) yoki raqam (summa, narx, miqdor — bo'shliqlarsiz) bo'yicha
       const textHay = `${t.manba} ${t.izoh} ${t.sana}`.toLowerCase();
       const qDigits = qLower.replace(/\D/g, "");
-      // butun ko'rinish (12,5 → "13") ham, aniq kasr raqamlari (12,5 → "125") ham — "12,5" deb qidirilsa topilsin
-      const nums = [t.summaSom, t.summaDollar, t.narxSom, t.narxDollar, t.kirim, t.chiqim]
+      // butun ko'rinish (12,5 → "13") ham, aniq kasr raqamlari (12,5 → "125") ham — "12,5" deb qidirilsa topilsin.
+      // qty — omborga hali kirmagan xarid miqdori ham (kirim 0, kulrang «(100 dona)») topilsin
+      const nums = [t.summaSom, t.summaDollar, t.narxSom, t.narxDollar, t.kirim, t.chiqim, t.qty]
         .flatMap(n => [String(Math.round(n)), String(miqdor3(Math.abs(n))).replace(/\D/g, "")]);
       const textOk = textHay.includes(qLower);
       const numOk = qDigits.length > 0 && nums.some(n => n.includes(qDigits));
@@ -414,6 +419,11 @@ export default function MahsulotDetailPage() {
     }
     return true;
   });
+  // «Faqat shularni ko'rsatish» — faqat Harakatlar jadvali: qoldiqdagi kasr BARCHA sanalardagi harakatlardan,
+  // shuning uchun sana/qidiruvdan qat'i nazar o'sha qatorlarning hammasi (ogohlantirishdagi son bilan bir xil)
+  const filteredWithBalance = faqatKasr && kasrSoni > 0 ? withBalance.filter(kasrQator) : filteredOddiy;
+  // Kasr qatorlarining bir qismini sana/qidiruv yashirgan bo'lsa — ogohlantirishdagi son hammasi ekani aytiladi
+  const kasrYashirin = kasrSoni > 0 && filteredOddiy.filter(kasrQator).length < kasrSoni;
 
   const sofColor = davrSof >= 0 ? "var(--primary)" : "#ef4444";
 
@@ -529,7 +539,7 @@ export default function MahsulotDetailPage() {
           const fc = (v: number) => v.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
           const fs = (v: number) => v.toLocaleString("ru-RU", { maximumFractionDigits: 0 });
 
-          const kirimCount  = viewTxAll.filter(t => t.linkType === "xarid" && !t.kutilmoqda).length;   // omborga kirmagan (Akt «Yo'q») xarid KIRIM miqdoriga ham, soniga ham qo'shilmaydi
+          const kirimCount  = viewTxAll.filter(t => t.linkType === "xarid" && !t.kutilmoqda).length;   // omborga kirmagan («Omborga: Yo'q») xarid KIRIM miqdoriga ham, soniga ham qo'shilmaydi
           const chiqimCount = viewTxAll.filter(t => t.chiqim > 0).length;
 
           const Card = ({ label, value, sub, color, bg, border }: { label: string; value: string; sub?: string; color: string; bg: string; border?: string }) => (
@@ -563,8 +573,9 @@ export default function MahsulotDetailPage() {
                 // Har qatorning SOF harakati: musbat = omborga kirdi, manfiy = ombordan chiqdi.
                 // Oddiy xarid +, oddiy sotuv −; qaytarish (manfiy soni) esa avtomat teskari tomonga tushadi.
                 const sof = (t: TxRow) => (t.kirim || 0) - (t.chiqim || 0);
-                const kirimRows  = filteredWithBalance.filter(t => sof(t) > 0);
-                const chiqimRows = filteredWithBalance.filter(t => sof(t) < 0);
+                // «Faqat shularni ko'rsatish» (kasr) panellarga tegmaydi — u faqat pastdagi Harakatlar jadvali uchun
+                const kirimRows  = filteredOddiy.filter(t => sof(t) > 0);
+                const chiqimRows = filteredOddiy.filter(t => sof(t) < 0);
 
                 const Panel = ({ tur, rows }: { tur: "Kirim" | "Chiqim"; rows: typeof filteredWithBalance }) => {
                   const green = tur === "Kirim";
@@ -666,7 +677,7 @@ export default function MahsulotDetailPage() {
             {kasrSoni > 0 && (
               <div data-kasr-ogoh="" style={{ marginTop: 10, background: "#fffbeb", border: "1px solid #fde68a", borderRadius: "var(--radius)", padding: "9px 12px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <p style={{ flex: "1 1 260px", fontSize: 12.5, fontWeight: 600, color: "#b45309", lineHeight: 1.45 }}>
-                  {`⚠ Qoldiqdagi kasr son (masalan «,5») shu ${kasrSoni} ta harakatdan: mahsulot dona bilan sanaladi, lekin bu qatorlarda butun bo'lmagan miqdor yozilgan — 2,5 dona kabi kiritilgan yoki blok o'lchami kasr (1 blok = 12,5 dona).`}
+                  {`⚠ Qoldiqdagi kasr son (masalan «,5») shu ${kasrSoni} ta harakatdan${kasrYashirin ? " (sana va qidiruvdan qat'i nazar)" : ""}: mahsulot dona bilan sanaladi, lekin bu qatorlarda butun bo'lmagan miqdor yozilgan — 2,5 dona kabi kiritilgan yoki blok o'lchami kasr (1 blok = 12,5 dona).`}
                 </p>
                 <button onClick={() => setFaqatKasr(v => !v)} data-kasr-tugma=""
                   style={{ padding: "6px 12px", borderRadius: 8, border: "1px solid #f59e0b", background: faqatKasr ? "#f59e0b" : "var(--white)", color: faqatKasr ? "#fff" : "#b45309", fontSize: 12, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
@@ -691,7 +702,7 @@ export default function MahsulotDetailPage() {
                       {tx.vaqt && <p style={{ fontSize: 11, color: "var(--text-3)", marginTop: 1 }}>{tx.vaqt}</p>}
                     </div>
                     {tx.kutilmoqda
-                      ? <span title="Akt sverka «Yo'q» — qoldiqqa qo'shilmagan" style={{ fontSize: 13, fontWeight: 700, color: "var(--text-3)", whiteSpace: "nowrap" }}>({fmtNum(tx.qty)} {bir})</span>
+                      ? <span title="«Omborga: Yo'q» — qoldiqqa qo'shilmagan" style={{ fontSize: 13, fontWeight: 700, color: "var(--text-3)", whiteSpace: "nowrap" }}>({fmtNum(tx.qty)} {bir})</span>
                       : <span style={{ fontSize: 13, fontWeight: 800, color: tx.kirim > 0 ? "#16a34a" : "#ef4444", whiteSpace: "nowrap" }}>{tx.kirim !== 0 ? `${tx.kirim > 0 ? "+" : "−"}${fmtNum(Math.abs(tx.kirim))}` : `-${fmtNum(tx.chiqim)}`} {bir}</span>}
                   </div>
                   <div style={{ fontSize: 12.5, fontWeight: 600, color: tx.manbaType === "taminotchi" ? "#2563eb" : "#7c3aed" }}>{tx.manba}</div>
@@ -757,7 +768,7 @@ export default function MahsulotDetailPage() {
                       <td style={{ padding: "10px 16px", fontSize: 13, fontWeight: 700,
                         color: tx.kirim < 0 ? "#ef4444" : "#16a34a", textAlign: "right", whiteSpace: "nowrap" }}>
                         {tx.kutilmoqda
-                          ? <span title="Akt sverka «Yo'q» — qoldiqqa qo'shilmagan" style={{ color: "var(--text-3)", fontWeight: 600 }}>({fmtNum(tx.qty)} {bir})</span>
+                          ? <span title="«Omborga: Yo'q» — qoldiqqa qo'shilmagan" style={{ color: "var(--text-3)", fontWeight: 600 }}>({fmtNum(tx.qty)} {bir})</span>
                           : tx.kirim !== 0 ? `${tx.kirim > 0 ? "+" : "−"}${fmtNum(Math.abs(tx.kirim))} ${bir}` : "—"}
                       </td>
                       <td style={{ padding: "10px 16px", fontSize: 13, fontWeight: 700,

@@ -2,7 +2,8 @@
 
 import { fetchSheet } from "@/lib/sheet-cache";
 import { exportPDF, type ExportOpts } from "@/lib/export";
-import { computeInvByOmbor, kutilayotganXaridlar, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
+import { computeInvByOmbor, shopWarehouseSet, type FoydalanuvchiLike } from "@/lib/ombor-transfer";
+import { kutilayotganXaridlarAniq } from "@/lib/kutilayotgan-xarid";
 import { usePersistedState } from "@/lib/usePersistedState";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { birlikOf, fmtMiqdor } from "@/lib/birlik";
@@ -66,7 +67,7 @@ export default function NarxChekPage() {
       fetchSheet("Xarid_Savat"),
       fetchSheet("Foydalanuvchi"),
       fetchSheet("Xarid"),
-    ]).then(([mRes, ssRes, ssdRes, xsRes, fRes, xRes]) => {
+    ]).then(async ([mRes, ssRes, ssdRes, xsRes, fRes, xRes]) => {
       setMahsulotlar(((mRes.data as Mahsulot[]) || []).filter(m => m.Mahsulot_ID));
       const shopWH = shopWarehouseSet((fRes.data as FoydalanuvchiLike[]) || []);
       const { inv, global } = computeInvByOmbor(
@@ -74,7 +75,8 @@ export default function NarxChekPage() {
         ssRes.data as Record<string, string>[],
         ssdRes.data as Record<string, string>[],
         shopWH,
-        kutilayotganXaridlar(xRes.data as Record<string, string>[]),   // yangi xarid faqat «Akt sverka = Ha» bo'lsa kiradi
+        // xarid faqat «Omborga: Ha» bo'lsa kiradi (Akt sverka'ga bog'liq emas); Xarid keshi savatdan eski bo'lsa — yangidan o'qiladi
+        await kutilayotganXaridlarAniq(xsRes.data as Record<string, string>[], xRes.data as Record<string, string>[]),
       );
       setInvByOmbor(inv);
       setGlobalBalans(global);

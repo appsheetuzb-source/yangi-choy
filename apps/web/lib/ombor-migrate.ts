@@ -35,6 +35,9 @@ const REQUIRED: { table: string; column: string }[] = [
   { table: "xarid_savat", column: "Blok" },
   // Admin belgilagan ko'rinadigan oynalar (lib/oynalar.ts). Bo'sh — lavozim bo'yicha standart (avvalgi holat).
   { table: "foydalanuvchi", column: "Oynalar" },
+  // Prixod «Omborga» belgisi (lib/ombor-transfer.ts OMBOR_BELGI): TRUE — xarid mahsulotlari omborga qo'shilgan.
+  // Bo'sh — belgidan oldingi xarid: eskisi omborda (avvalgi holat), raqami 1104 dan boshlab — tasdiqlanmagan.
+  { table: "xarid", column: "Omborga" },
 ];
 
 function q(name: string) { return '"' + String(name).replace(/"/g, '""') + '"'; }

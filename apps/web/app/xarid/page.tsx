@@ -19,12 +19,20 @@ import { fmtSon } from "@/lib/birlik";
 import { useAuth } from "@/lib/AuthContext";
 import { xaridOmborlari, standartXaridOmbori, savatOmbori, boshqaOmborlilar } from "@/lib/xarid-ombor";
 import XaridOmbor, { XaridOmborOgohi } from "@/components/XaridOmbor";
+import { OMBOR_BELGI, OMBOR_QOIDA_RAQAM, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
+import { omborBelgilariBilan, omborBelgisiniKuzat, omborBelgisiniYoz } from "@/lib/kutilayotgan-xarid";
+import HaYoq from "@/components/HaYoq";
 
 interface Xarid {
   Xarid_ID: string; Sana: string; Sotuv_Raqami: string;
   Taminotchi_ID: string; Vaqt: string; Izoh: string; Yil: string; Oy: string;
   Akt_sverka?: string; Qoshdi?: string;
+  Omborga?: string;   // «Omborga» belgisi (lib/ombor-transfer.ts OMBOR_BELGI) — Akt sverka'dan alohida
 }
+
+// Kompyuterdagi jadval ustunlari: sarlavha va qatorlar bir xil. «Akt sverka» — pul hisob-kitobi, «Omborga» — mahsulot omborga qo'shilganmi
+// Qat'iy ustunlar jami 706 px — «Omborga» qo'shilishidan oldingi 730 px dan kam: Ta'minotchi ustuni hech bir ekranda toraymaydi
+const XGRID = "40px 92px 72px 1fr 112px 104px 100px 100px 86px";
 interface XaridSavat {
   X_Savat: string; Xarid_ID: string; Mahsulot_ID: string; Ombor_ID: string;
   Soni: string; Narxi: string; Narx_som: string; Foiz: string; Foizli_narx_dollar: string;
@@ -349,6 +357,7 @@ export default function XaridPage() {
     if(!jim) setLoading(true);
     setSavatTayyor(false);
     setTimeout(()=>{
+      const boshlandi=Date.now();
       // Faza 1 — yengil (list DARHOL ko'rinadi)
       Promise.all([
         fetchSheet("Xarid"),
@@ -360,7 +369,8 @@ export default function XaridPage() {
         const pDate=(s:string)=>{const[d,mo,y]=(s||"").split(".").map(Number);return(y||0)*10000+(mo||0)*100+(d||0);};
         const pTime=(v:string)=>{const[h,m,s]=(v||"").split(":").map(Number);return(h||0)*3600+(m||0)*60+(s||0);};
         const sorted=[...(xR.data as Xarid[])].sort((a,b)=>{const dd=pDate(b.Sana)-pDate(a.Sana);return dd!==0?dd:pTime(b.Vaqt)-pTime(a.Vaqt);});
-        setXaridlar(sorted);
+        // O'qish yo'lda turganda bosilgan «Omborga» belgisi eski javob bilan qaytib ketmasin (lib/kutilayotgan-xarid.ts)
+        setXaridlar(omborBelgilariBilan(sorted,boshlandi));
         const t=tR.data as Taminotchi[];
         setTaminotchilar(t);
         const tm:Record<string,string>={};
@@ -434,6 +444,18 @@ export default function XaridPage() {
     if (saqlandi) setXaridlar(p => p.map(r => r.Xarid_ID===x.Xarid_ID ? {...r, Akt_sverka: newVal} : r));
     setTogglingId(null);
   }
+
+  // «Omborga» belgisi: Ha — xarid mahsulotlari omborga qo'shiladi, Yo'q — qo'shilmaydi (Akt sverka'ga tegilmaydi)
+  const [omborBand, setOmborBand] = useState<string|null>(null);
+  async function toggleOmbor(x: Xarid, ha: boolean) {
+    setOmborBand(x.Xarid_ID);
+    const saqlandi = await omborBelgisiniYoz(x.Xarid_ID, ha);
+    if (saqlandi) setXaridlar(p => p.map(r => r.Xarid_ID===x.Xarid_ID ? {...r, [OMBOR_BELGI]: ha ? "TRUE" : "FALSE"} : r));
+    setOmborBand(null);
+  }
+  // Belgi xarid sahifasida bosilib, javobi ro'yxatga qaytilgandan keyin kelsa ham — ro'yxatda saqlangan qiymat ko'rinsin
+  useEffect(()=>omborBelgisiniKuzat((xid,qiymat)=>
+    setXaridlar(p=>p.map(r=>String(r.Xarid_ID).trim()===xid?{...r,[OMBOR_BELGI]:qiymat}:r))),[]);
 
   const filtered = useMemo(()=>xaridlar.filter(x=>{
     if (!x.Xarid_ID || (!x.Sotuv_Raqami && !x.Sana && !x.Taminotchi_ID)) return false;
@@ -510,24 +532,58 @@ export default function XaridPage() {
     setEditTriedSave(false);
   }
 
+  // Yangi xarid oyna yopilmaguncha BITTA: xarid yozilib, mahsulotlari saqlanmay qolsa (internet uzildi, server 502 qaytardi) yoki
+  // javobi kelmasa — qayta «Saqlash» shu xaridni bazadagi holatidan davom ettiradi. Avval har bosish yangi xarid (o'sha raqam
+  // bilan) ochib, yozilib ulgurgan mahsulotlar ikki marta hisoblanardi. Oyna qayta ochilganda bo'shatiladi
+  const yangiXarid=useRef<{xaridId:string;raqam:string;vaqt:string}|null>(null);
+
   async function handleSave(){
     if(!taminotchiId||savat.filter(s=>s.Mahsulot_ID&&s.Soni).length===0) return;
     const narxInvalid=savat.filter(s=>s.Mahsulot_ID&&s.Soni).some(s=>{const a=!!num(s.Narxi),b=!!num(s.Narx_som);return (!a&&!b)||(a&&b);});
     if(narxInvalid){setTriedSave(true);return;}
     setSaving(true);
-    const {vaqt:v}=nowStr(); const s = addSana ? sanaFromIso(addSana) : nowStr().sana;
+    const s = addSana ? sanaFromIso(addSana) : nowStr().sana;
     try{
-      const xaridId=uid();
-      const nextRaqam=String(Math.max(...xaridlar.map(x=>num(x.Sotuv_Raqami)),0)+1);
-      const [,mo,y]=s.split(".");
-      await fetch("/api/sheets",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({sheet:"Xarid",row:{Xarid_ID:xaridId,Yil:y,Oy:mo.replace(/^0/,""),Sana:s,Sotuv_Raqami:nextRaqam,Taminotchi_ID:taminotchiId,Vaqt:v,Izoh:izoh,Akt_sverka:"FALSE",Change:"1",Foiz_som:"",Foiz_summa_som:"0",Foiz_dollar:"",Foiz_summasi_dollar:"0"}})});
-      for(let i=0;i<savat.length;i++){
-        const r=savat[i]; if(!r.Mahsulot_ID||!r.Soni) continue;
-        const m=mMap[r.Mahsulot_ID];
-        await fetch("/api/sheets",{method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({sheet:"Xarid_Savat",row:{X_Savat:uid(),Yil:y,Oy:mo.replace(/^0/,""),Sana:s,Raqam:String(i+1),Xarid_ID:xaridId,Ombor_ID:addOmborEff||m?.Ombor_ID||"",Mahsulot_ID:r.Mahsulot_ID,Soni:r.Soni,Blok:blokSaqla(r),Narxi:r.Narxi,Narx_som:r.Narx_som,Foiz:chegirmaHa?(r.Foiz||""):"",Foizli_narx:chegirmaHa&&num(r.Foiz)>0?s15(num(r.Narx_som)*(1-num(r.Foiz)/100)):"0",Foizli_narx_dollar:chegirmaHa&&num(r.Foiz)>0?s15(num(r.Narxi)*(1-num(r.Foiz)/100)):r.Narxi,Jami_Summa:s15(chegirmaHa&&num(r.Foiz)>0?num(r.Soni)*num(r.Narxi)*(1-num(r.Foiz)/100):num(r.Soni)*num(r.Narxi)),Summa_Som:s15(chegirmaHa&&num(r.Foiz)>0?num(r.Soni)*num(r.Narx_som)*(1-num(r.Foiz)/100):num(r.Soni)*num(r.Narx_som)),Vaqt:`${s} ${v}`}})});
+      const oldingi=yangiXarid.current;
+      // Raqam kamida OMBOR_QOIDA_RAQAM: «Omborga» belgisi qo'yilmagan yangi xaridni raqamidan taniydi (lib/ombor-transfer.ts) —
+      // oxirgi xarid o'chirilgan bo'lsa ham yangisi eski raqamni olib, qoidadan chetda qolmasin
+      const xs=oldingi||{xaridId:uid(),raqam:String(Math.max(...xaridlar.map(x=>num(x.Sotuv_Raqami)),OMBOR_QOIDA_RAQAM-1)+1),vaqt:nowStr().vaqt};
+      yangiXarid.current=xs;
+      const {xaridId,raqam:nextRaqam,vaqt:v}=xs;
+      const [,mo,y]=s.split("."); const oy=mo.replace(/^0/,"");
+      const yangila=()=>{afterWrite("Xarid");afterWrite("Xarid_Savat");loadData(0,true);};
+      // Qayta urinish — bazada nima yozilib ulgurgani o'qiladi (o'qib bo'lmasa — hech narsa yozilmaydi)
+      let bazadagi:Record<string,string>[]=[], bazaSavati:Record<string,string>[]=[];
+      if(oldingi){
+        const [a,b]=await Promise.all([savatOqi("Xarid","Xarid_ID",xaridId),savatOqi("Xarid_Savat","Xarid_ID",xaridId)]);
+        if(!a||!b){ alert("Saqlanmadi — internet aloqasini tekshirib, qayta urinib ko'ring."); return; }
+        bazadagi=a; bazaSavati=b;
       }
+      if(!bazadagi.length){
+        // Xaridning o'zi saqlanmasa — mahsulotlari ham yozilmaydi: egasiz qatorlar Prixod ro'yxatida ko'rinmay,
+        // «Omborga» belgisisiz omborga qo'shilib qolardi. Yangi xarid omborga «Omborga: Ha» bosilgach qo'shiladi
+        const xaridYozildi=await fetch("/api/sheets",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({sheet:"Xarid",row:{Xarid_ID:xaridId,Yil:y,Oy:oy,Sana:s,Sotuv_Raqami:nextRaqam,Taminotchi_ID:taminotchiId,Vaqt:v,Izoh:izoh,Akt_sverka:"FALSE",[OMBOR_BELGI]:"FALSE",Change:"1",Foiz_som:"",Foiz_summa_som:"0",Foiz_dollar:"",Foiz_summasi_dollar:"0"}})})
+          .then(r=>r.ok?r.json():null).then(j=>!!j?.success).catch(()=>false);
+        if(!xaridYozildi){ yangila(); alert("Xarid saqlanmadi — internet aloqasini tekshirib, qayta urinib ko'ring."); return; }
+      }else{
+        // Xarid oldingi urinishda yozilgan — keyin oynada o'zgartirilgan ta'minotchi, sana yoki izoh unga ham yoziladi
+        const farq=ozgarganlar<Record<string,string>>(bazadagi[0],{Taminotchi_ID:taminotchiId,Izoh:izoh,Sana:s,Yil:y,Oy:oy});
+        if(Object.keys(farq).length&&!await belgiYoz("Xarid","Xarid_ID",xaridId,farq as Record<string,string>)){
+          alert("Xarid saqlanmadi — internet aloqasini tekshirib, qayta urinib ko'ring."); return;
+        }
+      }
+      // Mahsulotlar BITTA so'rovda (lib/savat-yoz.ts): yo hammasi yoziladi, yo hech biri. Avval har biri alohida yozilib, birortasi
+      // saqlanmasa jimgina tushib qolardi — xarid summasi, ta'minotchi qarzi va ombor kam chiqardi. Qayta urinishda oldingisidan
+      // bazada qolgan qatorlar oynadagilari bilan almashtiriladi
+      const qatorlar=savat.map((r,i)=>({r,i})).filter(({r})=>r.Mahsulot_ID&&r.Soni).map(({r,i})=>{
+        const m=mMap[r.Mahsulot_ID];
+        return {X_Savat:uid(),Yil:y,Oy:oy,Sana:s,Raqam:String(i+1),Xarid_ID:xaridId,Ombor_ID:addOmborEff||m?.Ombor_ID||"",Mahsulot_ID:r.Mahsulot_ID,Soni:r.Soni,Blok:blokSaqla(r),Narxi:r.Narxi,Narx_som:r.Narx_som,Foiz:chegirmaHa?(r.Foiz||""):"",Foizli_narx:chegirmaHa&&num(r.Foiz)>0?s15(num(r.Narx_som)*(1-num(r.Foiz)/100)):"0",Foizli_narx_dollar:chegirmaHa&&num(r.Foiz)>0?s15(num(r.Narxi)*(1-num(r.Foiz)/100)):r.Narxi,Jami_Summa:s15(chegirmaHa&&num(r.Foiz)>0?num(r.Soni)*num(r.Narxi)*(1-num(r.Foiz)/100):num(r.Soni)*num(r.Narxi)),Summa_Som:s15(chegirmaHa&&num(r.Foiz)>0?num(r.Soni)*num(r.Narx_som)*(1-num(r.Foiz)/100):num(r.Soni)*num(r.Narx_som)),Vaqt:`${s} ${v}`};
+      });
+      if(!await savatAlmashtir([{sheet:"Xarid_Savat",idColumn:"X_Savat",eski:bazaSavati,yangi:qatorlar}])){
+        yangila(); alert("Mahsulotlar saqlanmadi — oyna yopilmadi, «Saqlash»ni yana bosing."); return;
+      }
+      yangiXarid.current=null;
       setAddOpen(false); setIzoh(""); setSavat([]); setChegirmaHa(false);
       // Jim yangilash — ro'yxat ekrandan olinmaydi, skroll joyi saqlashdan oldingidek qoladi
       afterWrite("Xarid"); afterWrite("Xarid_Savat"); loadData(1000, true);
@@ -660,7 +716,7 @@ export default function XaridPage() {
         </div>
       </header>
 
-      {isMobile && <FabAdd onClick={()=>{setTaminotchiId("");setIzoh("");setAddSana(isoFromSana(nowStr().sana));setSavat([]);setChegirmaHa(false);setChegirmaFoiz("");setTriedSave(false);setAddOmbor("");setAddOpen(true);}} />}
+      {isMobile && <FabAdd onClick={()=>{yangiXarid.current=null;setTaminotchiId("");setIzoh("");setAddSana(isoFromSana(nowStr().sana));setSavat([]);setChegirmaHa(false);setChegirmaFoiz("");setTriedSave(false);setAddOmbor("");setAddOpen(true);}} />}
 
       <div className="page-content">
         {loading&&<div className="spinner--page"/>}
@@ -734,13 +790,13 @@ export default function XaridPage() {
                     </div>
                     <MultiSelect items={taminotchilar.map(t=>({id:t.Taminotchi_ID,label:t.Ism}))} value={filterT} onChange={setFilterT} placeholder="Ta'minotchi..."/>
                     <span style={{flex:1}}/>
-                    <button className="btn btn--primary" onClick={()=>{setTaminotchiId("");setIzoh("");setAddSana(isoFromSana(nowStr().sana));setSavat([]);setChegirmaHa(false);setChegirmaFoiz("");setTriedSave(false);setAddOmbor("");setAddOpen(true);}}>
+                    <button className="btn btn--primary" onClick={()=>{yangiXarid.current=null;setTaminotchiId("");setIzoh("");setAddSana(isoFromSana(nowStr().sana));setSavat([]);setChegirmaHa(false);setChegirmaFoiz("");setTriedSave(false);setAddOmbor("");setAddOpen(true);}}>
                       <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4"/></svg>
                       Yangi xarid
                     </button>
                   </div>
-                  <div style={{display:"grid",gridTemplateColumns:"50px 110px 100px 1fr 130px 120px 140px 80px",padding:"10px 20px",background:"var(--bg)",borderBottom:"1px solid var(--border)"}}>
-                    {["#","Sana","Raqam","Ta'minotchi","Summa (so'm)","Summa ($)","Akt sverka",""].map(h=>(
+                  <div style={{display:"grid",gridTemplateColumns:XGRID,padding:"10px 20px",background:"var(--bg)",borderBottom:"1px solid var(--border)"}}>
+                    {["#","Sana","Raqam","Ta'minotchi","Summa (so'm)","Summa ($)","Akt sverka","Omborga",""].map(h=>(
                       <span key={h} style={{fontSize:10,fontWeight:700,color:"var(--text-3)",textTransform:"uppercase",letterSpacing:".04em"}}>{h}</span>
                     ))}
                   </div>
@@ -799,21 +855,29 @@ export default function XaridPage() {
                             </button>
                           </div>
                         </div>
-                        {/* Row 2: summalar + akt */}
+                        {/* Row 2: summalar + «Akt sverka» (pul hisob-kitobi) va «Omborga» (mahsulot omborga qo'shilganmi) belgilari */}
                         <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                           {xaridSom>0&&<span style={{fontSize:13,fontWeight:800}}>{xaridSom.toLocaleString("ru-RU")} so&apos;m</span>}
                           {xaridUsd>0&&<span style={{fontSize:13,fontWeight:800,color:"#2563eb"}}>${xaridUsd.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})}</span>}
-                          <span style={{marginLeft:"auto"}}>
-                            <div style={{display:"inline-flex",borderRadius:20,overflow:"hidden",border:"1.5px solid var(--border)",opacity:togglingId===x.Xarid_ID?0.5:1,pointerEvents:togglingId===x.Xarid_ID?"none":"auto"}}>
-                              <button onClick={()=>!isHa&&toggleAkt(x)}
-                                style={{padding:"5px 14px",fontSize:12,fontWeight:700,border:"none",borderRight:"1.5px solid var(--border)",cursor:isHa?"default":"pointer",background:isHa?"#16a34a":"var(--white)",color:isHa?"#fff":"var(--text-3)"}}>
-                                Ha
-                              </button>
-                              <button onClick={()=>isHa&&toggleAkt(x)}
-                                style={{padding:"5px 14px",fontSize:12,fontWeight:700,border:"none",cursor:isHa?"pointer":"default",background:!isHa?"#ef4444":"var(--white)",color:!isHa?"#fff":"var(--text-3)"}}>
-                                Yo&apos;q
-                              </button>
-                            </div>
+                          <span style={{marginLeft:"auto",display:"inline-flex",alignItems:"center",justifyContent:"flex-end",gap:"6px 12px",flexWrap:"wrap"}}>
+                            <span style={{display:"inline-flex",alignItems:"center",gap:5}}>
+                              <span style={{fontSize:10.5,fontWeight:700,color:"var(--text-3)",whiteSpace:"nowrap"}}>Akt sverka</span>
+                              <div data-ha-yoq="akt" style={{display:"inline-flex",borderRadius:20,overflow:"hidden",border:"1.5px solid var(--border)",opacity:togglingId===x.Xarid_ID?0.5:1,pointerEvents:togglingId===x.Xarid_ID?"none":"auto"}}>
+                                <button onClick={()=>!isHa&&toggleAkt(x)}
+                                  style={{padding:"5px 14px",fontSize:12,fontWeight:700,border:"none",borderRight:"1.5px solid var(--border)",cursor:isHa?"default":"pointer",background:isHa?"#16a34a":"var(--white)",color:isHa?"#fff":"var(--text-3)"}}>
+                                  Ha
+                                </button>
+                                <button onClick={()=>isHa&&toggleAkt(x)}
+                                  style={{padding:"5px 14px",fontSize:12,fontWeight:700,border:"none",cursor:isHa?"pointer":"default",background:!isHa?"#ef4444":"var(--white)",color:!isHa?"#fff":"var(--text-3)"}}>
+                                  Yo&apos;q
+                                </button>
+                              </div>
+                            </span>
+                            <span style={{display:"inline-flex",alignItems:"center",gap:5}}>
+                              <span style={{fontSize:10.5,fontWeight:700,color:"var(--text-3)",whiteSpace:"nowrap"}}>Omborga</span>
+                              <HaYoq nom="omborga" ha={xaridOmborgaKirgan(x as unknown as Record<string, unknown>)} band={omborBand===x.Xarid_ID}
+                                onTanla={ha=>toggleOmbor(x,ha)}/>
+                            </span>
                           </span>
                         </div>
                       </div>
@@ -835,7 +899,7 @@ export default function XaridPage() {
                     const rowBgHover=isHa?"#bbf7d0":"#fecaca";
                     return (
                       <div key={x.Xarid_ID}
-                        style={{display:"grid",gridTemplateColumns:"50px 110px 100px 1fr 130px 120px 140px 80px",padding:"13px 20px",alignItems:"center",borderBottom:idx<filtered.length-1?"1px solid var(--border)":"none",transition:"background .12s",cursor:"default",background:rowBg}}
+                        style={{display:"grid",gridTemplateColumns:XGRID,padding:"13px 20px",alignItems:"center",borderBottom:idx<filtered.length-1?"1px solid var(--border)":"none",transition:"background .12s",cursor:"default",background:rowBg}}
                         onMouseEnter={e=>(e.currentTarget.style.background=rowBgHover)}
                         onMouseLeave={e=>(e.currentTarget.style.background=rowBg)}>
                         <span style={{fontSize:12,fontWeight:700,color:"var(--text-3)"}}>{idx+1}</span>
@@ -852,7 +916,7 @@ export default function XaridPage() {
                         </div>
                         <span style={{fontSize:13,fontWeight:700}}>{xaridSom!==0?xaridSom.toLocaleString("ru-RU"):"—"}</span>
                         <span style={{fontSize:13,fontWeight:700,color:xaridUsd!==0?"#2563eb":"var(--text-3)"}}>{xaridUsd!==0?"$"+xaridUsd.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2}):"—"}</span>
-                        <div style={{display:"inline-flex",borderRadius:20,overflow:"hidden",border:"1.5px solid var(--border)",opacity:togglingId===x.Xarid_ID?0.6:1,pointerEvents:togglingId===x.Xarid_ID?"none":"auto"}}>
+                        <div data-ha-yoq="akt" style={{display:"inline-flex",justifySelf:"start",width:"fit-content",borderRadius:20,overflow:"hidden",border:"1.5px solid var(--border)",opacity:togglingId===x.Xarid_ID?0.6:1,pointerEvents:togglingId===x.Xarid_ID?"none":"auto"}}>
                           <button onClick={()=>!isHa&&toggleAkt(x)}
                             style={{padding:"4px 12px",fontSize:11,fontWeight:700,border:"none",borderRight:"1.5px solid var(--border)",cursor:isHa?"default":"pointer",background:isHa?"#16a34a":"var(--white)",color:isHa?"#fff":"var(--text-3)"}}>
                             Ha
@@ -862,6 +926,8 @@ export default function XaridPage() {
                             Yo&apos;q
                           </button>
                         </div>
+                        <HaYoq kichik nom="omborga" ha={xaridOmborgaKirgan(x as unknown as Record<string, unknown>)} band={omborBand===x.Xarid_ID}
+                          onTanla={ha=>toggleOmbor(x,ha)} title="Mahsulotlar omborga qo'shilganmi (Akt sverka'dan alohida)"/>
                         <div style={{display:"flex",gap:4,justifyContent:"flex-end"}}>
                           <button className="icon-btn icon-btn--purple" title="Chek — chop etish" onClick={()=>{
                               sessionStorage.setItem(`xchek_${x.Xarid_ID}`,JSON.stringify({savat:savati,mMap}));
@@ -895,6 +961,8 @@ export default function XaridPage() {
                 </div>
               )}
             </div>
+            {/* Telefonda pastki o'ngdagi «+» tugmasi (FabAdd) oxirgi kartadagi «Omborga» tugmasini yopib qo'ymasin */}
+            {isMobile && <div aria-hidden style={{height:72}}/>}
           </>
         )}
       </div>
@@ -1069,7 +1137,7 @@ export default function XaridPage() {
                 )}
               </div>
               {/* Ombor — xarid shu omborga tushadi (lib/xarid-ombor.ts) */}
-              <XaridOmbor yonma value={addOmborEff} omborlar={tanlovOmborlar} barcha={omborlar} onChange={setAddOmbor} izoh="Omborga «Akt sverka: Ha» bo'lganda qo'shiladi"/>
+              <XaridOmbor yonma value={addOmborEff} omborlar={tanlovOmborlar} barcha={omborlar} onChange={setAddOmbor} izoh="«Omborga: Ha» bosilgach omborga qo'shiladi"/>
               <div style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
                 <span style={{fontSize:12,fontWeight:600,color:"var(--text-2)",whiteSpace:"nowrap"}}>Chegirma bormi?</span>
                 <div style={{display:"inline-flex",borderRadius:20,overflow:"hidden",border:"1.5px solid var(--border)"}}>

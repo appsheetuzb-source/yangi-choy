@@ -48,6 +48,15 @@ export function xaridFoizi(rows: ChegirmaQator[] | undefined): number {
   return rows.reduce((mx, r) => Math.max(mx, qatorFoizi(r)), 0);
 }
 
+/**
+ * Chegirma maydoniga qo'yiladigan foiz (saqlashda shu qiymat butun xaridga qo'llanadi). qatorFoizi saqlangan narxdan
+ * hisoblaydi — 12.75% dan 12.749999999999995 chiqadi; avval bir xonaga yaxlitlanib, oynani ochib saqlashning o'zi
+ * chegirmani 12.7% yoki 12.8% ga o'zgartirib yuborardi (xarid summasi va ta'minotchi qarzi bilan). Ikki xona — kiritilgandek.
+ */
+export function foizKiritma(foiz: number): string {
+  return String(Math.round(foiz * 100) / 100);
+}
+
 /** Ko'rsatish uchun: 12 -> "12%", 12.5 -> "12,5%", 0 -> "" */
 export function foizMatn(foiz: number): string {
   if (!foiz) return "";
