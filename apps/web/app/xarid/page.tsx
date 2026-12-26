@@ -19,7 +19,7 @@ import { fmtSon } from "@/lib/birlik";
 import { useAuth } from "@/lib/AuthContext";
 import { xaridOmborlari, standartXaridOmbori, savatOmbori, boshqaOmborlilar } from "@/lib/xarid-ombor";
 import XaridOmbor, { XaridOmborOgohi } from "@/components/XaridOmbor";
-import { OMBOR_BELGI, OMBOR_QOIDA_RAQAM, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
+import { OMBOR_BELGI, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
 import { omborBelgilariBilan, omborBelgisiniKuzat, omborBelgisiniYoz } from "@/lib/kutilayotgan-xarid";
 import HaYoq from "@/components/HaYoq";
 
@@ -545,9 +545,7 @@ export default function XaridPage() {
     const s = addSana ? sanaFromIso(addSana) : nowStr().sana;
     try{
       const oldingi=yangiXarid.current;
-      // Raqam kamida OMBOR_QOIDA_RAQAM: «Omborga» belgisi qo'yilmagan yangi xaridni raqamidan taniydi (lib/ombor-transfer.ts) —
-      // oxirgi xarid o'chirilgan bo'lsa ham yangisi eski raqamni olib, qoidadan chetda qolmasin
-      const xs=oldingi||{xaridId:uid(),raqam:String(Math.max(...xaridlar.map(x=>num(x.Sotuv_Raqami)),OMBOR_QOIDA_RAQAM-1)+1),vaqt:nowStr().vaqt};
+      const xs=oldingi||{xaridId:uid(),raqam:String(Math.max(...xaridlar.map(x=>num(x.Sotuv_Raqami)),0)+1),vaqt:nowStr().vaqt};
       yangiXarid.current=xs;
       const {xaridId,raqam:nextRaqam,vaqt:v}=xs;
       const [,mo,y]=s.split("."); const oy=mo.replace(/^0/,"");

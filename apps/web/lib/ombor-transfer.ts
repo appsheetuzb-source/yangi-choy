@@ -105,18 +105,27 @@ function numv(v: unknown) { return parseFloat(String(v ?? "0").replace(/\s/g, ""
  * Prixod «Omborga» belgisi (2026-12-25, foydalanuvchi qarori): xarid mahsulotlari omborga «Omborga: Ha» bo'lganda
  * qo'shiladi, «Yo'q» bo'lsa qo'shilmaydi. «Akt sverka» — pul hisob-kitobi (ta'minotchi bilan solishtirish), omborga
  * ALOQASI YO'Q (24.12 dagi birinchi variantda ombor shunga bog'langan edi — bu xato edi).
- * Belgi qo'yilmagan xarid (ustun bo'sh — belgidan oldingi yozuvlar):
- *   ESKI (raqami OMBOR_QOIDA_RAQAM dan kichik yoki yo'q) — avvalgidek omborda;
- *   YANGI (raqami OMBOR_QOIDA_RAQAM dan boshlab) — tasdiqlanmagan, omborda emas. Yangi xarid formasi «Yo'q» yozadi.
- * Belgi qo'yilsa — u hal qiladi (eski xaridda ham). Sana hisobga OLINMAYDI: eski xarid sanasi tahrirda keyingi
- * kunga o'zgartirilsa ham u ombordan chiqib ketmasin. Yangi xarid raqami doim shundan boshlanadi (app/xarid/page.tsx handleSave).
+ * Tasdiq OMBOR_QOIDA_SANA dan boshlab (2026-12-26, foydalanuvchi: "tasdiqlash tugmasi bugundan keyingilarga ishlasin";
+ * avval chegara xarid raqami — 1104 edi). Belgi qo'yilmagan xarid (ustun bo'sh — belgidan oldingi yozuvlar yoki eski nusxadagi ilova):
+ *   sanasi OMBOR_QOIDA_SANA dan OLDIN (yoki sanasi yo'q) — avvalgidek omborda;
+ *   sanasi OMBOR_QOIDA_SANA va KEYIN — tasdiqlanmagan, omborda emas. Yangi xarid formasi doim «Yo'q» yozadi.
+ * Belgi qo'yilsa — u hal qiladi (eski xaridda ham). Belgisiz xarid sanasi tahrirda o'zgartirilsa, holati belgi bilan
+ * yozib qo'yiladi (app/xarid/[id]/page.tsx handleUpdate) — sana chegaradan o'tib, ombordan chiqib yoki kirib ketmasin.
  */
 export const OMBOR_BELGI = "Omborga";
-export const OMBOR_QOIDA_RAQAM = 1104;
+export const OMBOR_QOIDA_SANA = "26.12.2026";
 
-/** Belgi qo'yilmaganda yangi xarid hisoblanadimi (raqami OMBOR_QOIDA_RAQAM dan boshlab) — eski xaridlar emas */
+/** "kk.oo.yyyy" → yyyymmdd (solishtirish uchun); boshqacha yozilgan bo'lsa — null */
+function sanaKaliti(v: unknown): number | null {
+  const m = t(v).match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  return m ? Number(m[3]) * 10000 + Number(m[2]) * 100 + Number(m[1]) : null;
+}
+const QOIDA_KALITI = sanaKaliti(OMBOR_QOIDA_SANA) ?? 0;
+
+/** Belgi qo'yilmaganda tasdiq kerakmi — sanasi OMBOR_QOIDA_SANA va undan keyin (sanasiz yoki oldingi — eski xarid) */
 export function omborQoidasidagiXarid(x: Record<string, unknown>): boolean {
-  return numv(x.Sotuv_Raqami) >= OMBOR_QOIDA_RAQAM;
+  const k = sanaKaliti(x.Sana);
+  return k !== null && k >= QOIDA_KALITI;
 }
 
 /** Xarid mahsulotlari omborga KIRGANMI: «Omborga» belgisi (lib/belgi.ts belgiHa kabi o'qiladi); qo'yilmagan bo'lsa — eskisi ha, yangisi yo'q */

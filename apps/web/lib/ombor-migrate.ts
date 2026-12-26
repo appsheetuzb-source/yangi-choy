@@ -36,7 +36,7 @@ const REQUIRED: { table: string; column: string }[] = [
   // Admin belgilagan ko'rinadigan oynalar (lib/oynalar.ts). Bo'sh — lavozim bo'yicha standart (avvalgi holat).
   { table: "foydalanuvchi", column: "Oynalar" },
   // Prixod «Omborga» belgisi (lib/ombor-transfer.ts OMBOR_BELGI): TRUE — xarid mahsulotlari omborga qo'shilgan.
-  // Bo'sh — belgidan oldingi xarid: eskisi omborda (avvalgi holat), raqami 1104 dan boshlab — tasdiqlanmagan.
+  // Bo'sh — belgidan oldingi xarid: 26.12.2026 dan oldingi sanalisi omborda (avvalgi holat), shu kundan boshlab — tasdiqlanmagan.
   { table: "xarid", column: "Omborga" },
 ];
 

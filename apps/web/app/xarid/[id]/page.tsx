@@ -357,8 +357,12 @@ export default function XaridDetailPage() {
         if (!bazada) return;
         // Faqat o'zgargan maydonlar — oyna ochiq turganda boshqa foydalanuvchi qo'ygan akt belgisi qaytib ketmasin.
         // Sana doim: pastda savat qatorlari ham shu sanaga qayta yoziladi. Xaridning o'zi saqlanmasa — savatga ham tegilmaydi
+        // Belgisiz xarid sanasi o'zgarsa — hozirgi holati «Omborga» belgisi bilan yoziladi: sana tasdiq chegarasidan
+        // (lib/ombor-transfer.ts OMBOR_QOIDA_SANA) o'tib, mahsulotlari ombordan chiqib yoki tasdiqsiz kirib ketmasin
+        const omborHolati = sana !== xarid.Sana && !String(xarid[OMBOR_BELGI] ?? "").trim()
+          ? { [OMBOR_BELGI]: xaridOmborgaKirgan(xarid as unknown as Record<string, unknown>) ? "TRUE" : "FALSE" } : {};
         if (!await belgiYoz("Xarid", "Xarid_ID", xarid.Xarid_ID,
-          { ...ozgarganlar<Xarid>(xarid, { Taminotchi_ID: editTaminotchi, Izoh: editIzoh }), Sana: sana, Yil: y, Oy: mo.replace(/^0/, "") } as Record<string, string>)) {
+          { ...ozgarganlar<Xarid>(xarid, { Taminotchi_ID: editTaminotchi, Izoh: editIzoh }), Sana: sana, Yil: y, Oy: mo.replace(/^0/, ""), ...omborHolati } as Record<string, string>)) {
           alert("Xarid saqlanmadi — qayta urinib ko'ring."); return;
         }
         const qatorlar: Record<string, string>[] = [];
