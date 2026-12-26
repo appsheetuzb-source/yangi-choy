@@ -12,7 +12,7 @@ import { xaridFoizi, foizMatn, foizKiritma, qatorFoizi } from "@/lib/chegirma";
 import { blokdagiDona, blokMosla, blokYukla, blokSaqla, blokTahrir, blokMatn } from "@/lib/blok";
 import { fmtSon } from "@/lib/birlik";
 import { xaridOmborlari, standartXaridOmbori, savatOmbori, boshqaOmborlilar } from "@/lib/xarid-ombor";
-import { OMBOR_BELGI, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
+import { OMBOR_BELGI, omborTugmasiKerakmi, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
 import { omborBelgilariBilan, omborBelgisiniKuzat, omborBelgisiniYoz } from "@/lib/kutilayotgan-xarid";
 import XaridOmbor, { XaridOmborOgohi } from "@/components/XaridOmbor";
 import HaYoq from "@/components/HaYoq";
@@ -193,9 +193,12 @@ export default function XaridDetailPage() {
 
   // «Omborga» belgisi (lib/kutilayotgan-xarid.ts): Ha — xarid mahsulotlari omborga qo'shiladi, Yo'q — qo'shilmaydi
   const [omborBand, setOmborBand] = useState(false);
+  // Eski xaridda blok yashiriladi (omborTugmasiKerakmi); shu sahifada bosilgan bo'lsa ko'rinib qoladi — xato bosilsa qaytarib bo'lsin
+  const [omborBosilgan, setOmborBosilgan] = useState("");
   async function omborgaBelgi(ha: boolean) {
     if (!xarid) return;
     setOmborBand(true);
+    setOmborBosilgan(xarid.Xarid_ID);
     const saqlandi = await omborBelgisiniYoz(xarid.Xarid_ID, ha);
     if (saqlandi) setXarid(x => x ? { ...x, [OMBOR_BELGI]: ha ? "TRUE" : "FALSE" } : x);
     setOmborBand(false);
@@ -640,8 +643,10 @@ export default function XaridDetailPage() {
           </p>
         )}
         {/* «Omborga» belgisi (lib/ombor-transfer.ts): Ha — xarid mahsulotlari omborga qo'shilgan, Yo'q — qo'shilmagan.
-            «Akt sverka» — pul hisob-kitobi, bunga aloqasi yo'q. Sarlavhada emas: telefonda sarlavha tor — uzun satr uni cho'zib yuborardi */}
+            «Akt sverka» — pul hisob-kitobi, bunga aloqasi yo'q. Sarlavhada emas: telefonda sarlavha tor — uzun satr uni cho'zib yuborardi.
+            Eski (26.12.2026 dan oldingi) omborda turgan xaridda ko'rsatilmaydi — tasdiq kerak emas (lib/ombor-transfer.ts omborTugmasiKerakmi) */}
         {(() => {
+          if (omborBosilgan !== xarid.Xarid_ID && !omborTugmasiKerakmi(xarid as unknown as Record<string, unknown>)) return null;
           const kirgan = xaridOmborgaKirgan(xarid as unknown as Record<string, unknown>);
           return (
             <div data-xarid-ombor-holat={kirgan ? "ha" : "yoq"} style={{ display: "flex", alignItems: "center", gap: "8px 12px", flexWrap: "wrap", background: kirgan ? "#f0fdf4" : "#fffbeb", border: `1px solid ${kirgan ? "#bbf7d0" : "#fde68a"}`, borderRadius: "var(--radius)", padding: "8px 12px", marginBottom: isMobile ? 12 : 16 }}>

@@ -136,6 +136,15 @@ export function xaridOmborgaKirgan(x: Record<string, unknown>): boolean {
   return !omborQoidasidagiXarid(x);
 }
 
+/**
+ * «Omborga» Ha/Yo'q tugmasi ko'rsatiladimi (2026-12-26, foydalanuvchi: "eski xaridlarda omborga tugmasini yashir"):
+ * OMBOR_QOIDA_SANA dan oldingi va omborda turgan xaridda — yo'q (tasdiq kerak emas). Sanasi shu kundan boshlab bo'lsa yoki
+ * «Yo'q» belgili bo'lsa (masalan, o'tgan sana bilan kiritilgan yangi xarid) — ko'rinadi, aks holda uni tasdiqlab bo'lmasdi.
+ */
+export function omborTugmasiKerakmi(x: Record<string, unknown>): boolean {
+  return omborQoidasidagiXarid(x) || !xaridOmborgaKirgan(x);
+}
+
 /** Omborga hali KIRMAGAN xaridlar («Omborga: Yo'q») — Xarid_ID to'plami (computeInvByOmbor uchun) */
 export function kutilayotganXaridlar(xaridlar: Record<string, unknown>[] | undefined | null): Set<string> {
   const s = new Set<string>();

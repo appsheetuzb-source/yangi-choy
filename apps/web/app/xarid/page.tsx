@@ -19,7 +19,7 @@ import { fmtSon } from "@/lib/birlik";
 import { useAuth } from "@/lib/AuthContext";
 import { xaridOmborlari, standartXaridOmbori, savatOmbori, boshqaOmborlilar } from "@/lib/xarid-ombor";
 import XaridOmbor, { XaridOmborOgohi } from "@/components/XaridOmbor";
-import { OMBOR_BELGI, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
+import { OMBOR_BELGI, omborTugmasiKerakmi, xaridOmborgaKirgan } from "@/lib/ombor-transfer";
 import { omborBelgilariBilan, omborBelgisiniKuzat, omborBelgisiniYoz } from "@/lib/kutilayotgan-xarid";
 import HaYoq from "@/components/HaYoq";
 
@@ -447,8 +447,12 @@ export default function XaridPage() {
 
   // «Omborga» belgisi: Ha — xarid mahsulotlari omborga qo'shiladi, Yo'q — qo'shilmaydi (Akt sverka'ga tegilmaydi)
   const [omborBand, setOmborBand] = useState<string|null>(null);
+  // Eski xaridda tugma yashiriladi (omborTugmasiKerakmi); shu oynada bosilgani esa ko'rinib qoladi — xato bosilsa qaytarib bo'lsin
+  const [omborBosilgan, setOmborBosilgan] = useState<ReadonlySet<string>>(()=>new Set());
+  const omborTugmasi = (x: Xarid) => omborBosilgan.has(x.Xarid_ID) || omborTugmasiKerakmi(x as unknown as Record<string, unknown>);
   async function toggleOmbor(x: Xarid, ha: boolean) {
     setOmborBand(x.Xarid_ID);
+    setOmborBosilgan(s => s.has(x.Xarid_ID) ? s : new Set(s).add(x.Xarid_ID));
     const saqlandi = await omborBelgisiniYoz(x.Xarid_ID, ha);
     if (saqlandi) setXaridlar(p => p.map(r => r.Xarid_ID===x.Xarid_ID ? {...r, [OMBOR_BELGI]: ha ? "TRUE" : "FALSE"} : r));
     setOmborBand(null);
@@ -871,11 +875,11 @@ export default function XaridPage() {
                                 </button>
                               </div>
                             </span>
-                            <span style={{display:"inline-flex",alignItems:"center",gap:5}}>
+                            {omborTugmasi(x)&&<span style={{display:"inline-flex",alignItems:"center",gap:5}}>
                               <span style={{fontSize:10.5,fontWeight:700,color:"var(--text-3)",whiteSpace:"nowrap"}}>Omborga</span>
                               <HaYoq nom="omborga" ha={xaridOmborgaKirgan(x as unknown as Record<string, unknown>)} band={omborBand===x.Xarid_ID}
                                 onTanla={ha=>toggleOmbor(x,ha)}/>
-                            </span>
+                            </span>}
                           </span>
                         </div>
                       </div>
@@ -924,8 +928,10 @@ export default function XaridPage() {
                             Yo&apos;q
                           </button>
                         </div>
-                        <HaYoq kichik nom="omborga" ha={xaridOmborgaKirgan(x as unknown as Record<string, unknown>)} band={omborBand===x.Xarid_ID}
-                          onTanla={ha=>toggleOmbor(x,ha)} title="Mahsulotlar omborga qo'shilganmi (Akt sverka'dan alohida)"/>
+                        {omborTugmasi(x)
+                          ? <HaYoq kichik nom="omborga" ha={xaridOmborgaKirgan(x as unknown as Record<string, unknown>)} band={omborBand===x.Xarid_ID}
+                              onTanla={ha=>toggleOmbor(x,ha)} title="Mahsulotlar omborga qo'shilganmi (Akt sverka'dan alohida)"/>
+                          : <span data-ombor-tugmasiz=""/>}
                         <div style={{display:"flex",gap:4,justifyContent:"flex-end"}}>
                           <button className="icon-btn icon-btn--purple" title="Chek — chop etish" onClick={()=>{
                               sessionStorage.setItem(`xchek_${x.Xarid_ID}`,JSON.stringify({savat:savati,mMap}));
